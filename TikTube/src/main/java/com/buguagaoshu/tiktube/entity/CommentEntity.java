@@ -97,6 +97,11 @@ public class CommentEntity {
 	private Long aiExamineToken;
 	private Integer aiExamineId;
 
+	/**
+	 * 是否置顶【0 否， 1 是】，仅一级评论有效（作者/管理员可设置）
+	 */
+	private Integer isTop;
+
 
 	public void initComment() {
 		long time = System.currentTimeMillis();
@@ -105,5 +110,6 @@ public class CommentEntity {
 		this.createTime = time;
 		this.updateTime = time;
 		this.commentCount = 0L;
+		this.isTop = 0;
 	}
 }

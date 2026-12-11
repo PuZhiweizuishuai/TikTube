@@ -6,8 +6,10 @@ import com.buguagaoshu.tiktube.cache.WebConfigCache;
 import com.buguagaoshu.tiktube.config.MyConfigProperties;
 import com.buguagaoshu.tiktube.dao.CommentDao;
 import com.buguagaoshu.tiktube.dao.DanmakuDao;
+import com.buguagaoshu.tiktube.dao.FileTableDao;
 import com.buguagaoshu.tiktube.entity.CommentEntity;
 import com.buguagaoshu.tiktube.entity.DanmakuEntity;
+import com.buguagaoshu.tiktube.entity.FileTableEntity;
 import com.buguagaoshu.tiktube.enums.NotificationType;
 import com.buguagaoshu.tiktube.enums.TypeCode;
 import com.buguagaoshu.tiktube.model.AiExamineCommentAndDanmakuResult;
@@ -71,6 +73,7 @@ public class AiExaminePipe {
     private final AIConfigServer aiConfigServer;
     private final CommentDao commentDao;
     private final DanmakuDao danmakuDao;
+    private final FileTableDao fileTableDao;
     private final NotificationService notificationService;
     private final WebConfigCache webConfigCache;
     private final MyConfigProperties configProperties;
@@ -97,6 +100,7 @@ public class AiExaminePipe {
     public AiExaminePipe(AIConfigServer aiConfigServer,
                          CommentDao commentDao,
                          DanmakuDao danmakuDao,
+                         FileTableDao fileTableDao,
                          NotificationService notificationService,
                          WebConfigCache webConfigCache,
                          MyConfigProperties configProperties,
@@ -105,6 +109,7 @@ public class AiExaminePipe {
         this.aiConfigServer = aiConfigServer;
         this.commentDao = commentDao;
         this.danmakuDao = danmakuDao;
+        this.fileTableDao = fileTableDao;
         this.notificationService = notificationService;
         this.webConfigCache = webConfigCache;
         this.configProperties = configProperties;
@@ -251,6 +256,10 @@ public class AiExaminePipe {
                         comment.setStatus(TypeCode.NORMAL);
                     } else {
                         comment.setStatus(TypeCode.DELETE);
+                        // 入库待审时已经 recordArticleComment(+1)，
+                        // AI 判违规删除必须 -1 回退，否则稿件页评论数把被删评论也算上，
+                        // 与列表（只查 NORMAL）长期不一致（管理员 toggle 走的是另一条 -1 路径）
+                        countRecorder.recordArticleComment(comment.getArticleId(), -1L);
                         notificationService.sendNotification(
                                 0,
                                 comment.getUserId(),
@@ -316,6 +325,12 @@ public class AiExaminePipe {
                         danmaku.setStatus(TypeCode.NORMAL);
                     } else {
                         danmaku.setStatus(TypeCode.DELETE);
+                        // 与评论同理：入库待审时已 recordDanmaku(+1)，删除必须回退。
+                        // 弹幕只存 videoId（file_table.id），计数挂在稿件上，先反查 article_id
+                        FileTableEntity file = fileTableDao.selectById(danmaku.getVideoId());
+                        if (file != null && file.getArticleId() != null) {
+                            countRecorder.recordDanmaku(file.getArticleId(), -1L);
+                        }
                         notificationService.sendNotification(
                                 0,
                                 danmaku.getAuthor(),

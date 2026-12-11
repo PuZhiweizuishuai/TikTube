@@ -1,7 +1,7 @@
 <!--
   一级评论卡片
   原先 259 行自绘模板 + 重复的点赞/点踩逻辑，现在全部下沉到 BaseCommentCard，
-  这里只保留一级评论特有的：up 主标识、回复抽屉（二级评论弹窗）、锚点。
+  这里只保留一级评论特有的：up 主标识、置顶标识与置顶按钮、投票卡片、回复抽屉（二级评论弹窗）、锚点。
 -->
 <template>
   <div>
@@ -14,6 +14,15 @@
     >
       <template #header-extra>
         <v-chip
+          v-if="comment && comment.isTop === 1"
+          size="x-small"
+          variant="flat"
+          color="warning"
+          prepend-icon="mdi-pin"
+        >
+          置顶
+        </v-chip>
+        <v-chip
           v-if="comment && comment.userId == authorId"
           size="x-small"
           variant="tonal"
@@ -21,6 +30,21 @@
         >
           楼主
         </v-chip>
+      </template>
+
+      <template #content-below>
+        <CommentPoll :comment="comment" @refresh="$emit('refresh')" />
+      </template>
+
+      <template v-if="canPin" #actions-extra>
+        <v-btn
+          size="x-small"
+          variant="text"
+          :prepend-icon="comment && comment.isTop === 1 ? 'mdi-pin-off' : 'mdi-pin-outline'"
+          @click="$emit('toggle-top', comment)"
+        >
+          {{ comment && comment.isTop === 1 ? '取消置顶' : '置顶' }}
+        </v-btn>
       </template>
     </BaseCommentCard>
 
@@ -37,6 +61,7 @@
 <script setup>
 import { ref } from 'vue'
 import BaseCommentCard from '@/components/card/comment/BaseCommentCard.vue'
+import CommentPoll from '@/components/card/comment/CommentPoll.vue'
 import SecondComment from '@/components/card/comment/SecondComment.vue'
 
 defineProps({
@@ -60,9 +85,14 @@ defineProps({
     type: Number,
     default: 1,
   },
+  /** 稿件作者或管理员才显示置顶按钮（后端还有一次校验） */
+  canPin: {
+    type: Boolean,
+    default: false,
+  },
 })
 
-defineEmits(['open'])
+defineEmits(['open', 'toggle-top', 'refresh'])
 
 const showSecond = ref(false)
 const secondCommendKey = ref(0)

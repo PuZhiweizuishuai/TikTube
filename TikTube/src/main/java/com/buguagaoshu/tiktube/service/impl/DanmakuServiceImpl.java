@@ -20,6 +20,7 @@ import java.util.*;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.baomidou.mybatisplus.spring.service.impl.ServiceImpl;
 
 
@@ -188,17 +189,20 @@ public class DanmakuServiceImpl extends ServiceImpl<DanmakuDao, DanmakuEntity> i
 
     @Override
     public List<DanmakuEntity> artDanmakuList(Long id, Integer max) {
-        Map<String, Object> params = new HashMap<>(2);
-        params.put("limit", max);
+        // 不走 Query.getPage：那是给用户分页参数用的（会被 WebConfigCache.listMaxCount 钳到 50），
+        // 弹幕列表是播放器一次拉全量的内部接口，直接按上限取（1000，与 DanmakuController 一致）
+        long limit = (max == null || max <= 0) ? 1000L : Math.min(max, 1000L);
         QueryWrapper<DanmakuEntity> wrapper = new QueryWrapper<>();
         wrapper.eq("video_id", id);
         wrapper.eq("status", TypeCode.NORMAL);
         wrapper.orderByDesc("create_time");
         IPage<DanmakuEntity> page = this.page(
-                new Query<DanmakuEntity>().getPage(params),
+                new Page<>(1, limit),
                 wrapper
         );
-        page.getRecords().parallelStream().forEach(d -> {
+        // 脱敏：IP/UA/城市不下发到前端。就几百条的纯字段置空，
+        // parallelStream 的线程切换开销比顺序遍历还大
+        page.getRecords().forEach(d -> {
             d.setCity(null);
             d.setIp(null);
             d.setUa(null);

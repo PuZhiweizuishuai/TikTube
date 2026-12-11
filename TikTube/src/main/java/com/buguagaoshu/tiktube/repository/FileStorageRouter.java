@@ -6,6 +6,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Path;
 import java.util.List;
 
 /**
@@ -46,6 +47,15 @@ public class FileStorageRouter {
      */
     public String store(MultipartFile file, String path, String filename) {
         return route().store(file, path, filename);
+    }
+
+    /**
+     * 把本地已存在的文件落到当前存储位置（分片合并产物用）
+     *
+     * @return 成功返回文件标识/地址，失败返回 null
+     */
+    public String storeLocalFile(Path source, String path, String filename) {
+        return route().storeLocalFile(source, path, filename);
     }
 
     /** 删除文件 */

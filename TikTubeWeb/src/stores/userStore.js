@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { STORAGE_KEYS, readJSON, removeKey, writeJSON } from '@/utils/storage'
 import { checkPower, checkVip } from '@/utils/check-power'
+import { clearAllDraftsOfUser } from '@/composables/useDraft'
 
 /**
  * 从持久化镜像中恢复用户信息。
@@ -49,8 +50,18 @@ export const useUserStore = defineStore('user', {
     },
 
     deleteUserData() {
+      // 登出前先记住用户 ID，顺带清掉该用户的全部草稿（meta + 正文缓存），
+      // 避免同浏览器多账号串稿
+      const userId = this.userData && this.userData.id
       this.userData = null
       removeKey(STORAGE_KEYS.USER)
+      if (userId) {
+        try {
+          clearAllDraftsOfUser(userId)
+        } catch {
+          /* 草稿清理失败不影响登出 */
+        }
+      }
     },
   },
 })

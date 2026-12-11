@@ -52,7 +52,14 @@
       <template v-else>
         <v-row v-for="item in comments.items" :key="item.id">
           <v-col>
-            <CommentCard :author-id="authorId" :comment="item" @open="showReportDialogFun" />
+            <CommentCard
+              :author-id="authorId"
+              :comment="item"
+              :can-pin="canPin"
+              @open="showReportDialogFun"
+              @toggle-top="toggleTop"
+              @refresh="comments.load()"
+            />
           </v-col>
         </v-row>
       </template>
@@ -88,6 +95,9 @@ import Pagination from '@/components/common/Pagination.vue'
 import AppSnackbar from '@/components/common/AppSnackbar.vue'
 import { useCommentList } from '@/composables/useCommentList'
 import { useMessage } from '@/composables/useMessage'
+import { useUserStore } from '@/stores/userStore'
+import http from '@/api/index'
+import { computed } from 'vue'
 
 export default {
   name: 'VideoComment',
@@ -118,6 +128,7 @@ export default {
   },
   setup(props) {
     const { toast, showMessage } = useMessage()
+    const userStore = useUserStore()
     const comments = useCommentList({
       articleId: () => props.article,
       type: props.typenum || 1,
@@ -125,18 +136,45 @@ export default {
       sort: 1,
     })
     comments.setTotal(props.count)
-    return { comments, toast, showMessage }
+    // 稿件作者或管理员才显示置顶入口（真正的权限校验在后端）
+    const canPin = computed(
+      () =>
+        userStore.isAdmin ||
+        (!!userStore.userData?.id && userStore.userData.id === props.authorId)
+    )
+    return { comments, toast, showMessage, canPin }
   },
   data() {
     return {
       showReportDialog: false,
       selectComment: null,
+      /** 置顶请求进行中，防重复点击 */
+      pinning: false,
     }
   },
   methods: {
     showReportDialogFun(value) {
       this.selectComment = value
       this.showReportDialog = true
+    },
+    /** 置顶/取消置顶：后端校验稿件作者或管理员，成功后刷新列表让置顶评论排到最前 */
+    async toggleTop(comment) {
+      if (!comment || this.pinning) return
+      this.pinning = true
+      try {
+        const json = await http.post('/comment/top', { id: comment.id })
+        if (json.status === 200) {
+          comment.isTop = json.data === 1 ? 1 : 0
+          this.showMessage(comment.isTop === 1 ? '已置顶' : '已取消置顶', 'success')
+          this.comments.load()
+        } else {
+          this.showMessage(json.message || '操作失败，没有置顶权限', 'error')
+        }
+      } catch (e) {
+        this.showMessage(e?.message || '操作失败', 'error')
+      } finally {
+        this.pinning = false
+      }
     },
     getCommentText(value) {
       this.comments.draft = value

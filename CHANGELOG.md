@@ -1,5 +1,25 @@
 # 更新日志
 
+## 2026-12-11
+
+新增视频分片上传：会话表 `upload_task` 记录分片进度与文件指纹，接口 `POST /api/upload/video/init`、`GET /api/upload/video/status/{uploadId}`、`POST /api/upload/video/chunk`、`POST /api/upload/video/complete`、`POST /api/upload/video/abort`，超过保留期的会话由 `DeleteUploadTaskTasks` 定时清理。`complete` 用条件更新抢占合并权，重复调用只合并一次、只写一条 `file_table`；合并前逐片核对大小，同一会话的写分片/合并/清理互斥。前端 `utils/chunk-upload.js` 计算 SHA-256 指纹支持秒传与刷新后续传（失败重试 3 次），FilePond 上传走自定义 process
+
+新增投稿草稿暂存：前端 `composables/useDraft.js` 按「用户 + 投稿类型 + 草稿 ID」分层存 `localStorage`，表单字段与段落结构存 meta、正文交给 Vditor 自带 cache，段落缓存 key 用稳定 uid（重排/删除不错位）；草稿带版本号与 30 天有效期，加密段落只存类型不存密码；视频投稿表单复用同一套草稿
+
+新增多 P 稿件：`article` 表增加 `video_count`，分 P 即同一稿件下多条 `file_table` 记录按 `sort` 排序；前端支持分 P 列表、切 P、`?p=`（1 基，越界回退第一 P）刷新定位与自动连播；修正视频编辑页删除分 P 的错误接口（改调 `/api/studio/article/delete`）
+
+评论新增置顶：`comment.is_top` 与 `POST /api/comment/top`，仅稿件作者或管理员可切换，评论列表 `ORDER BY is_top DESC` 置于其它排序条件之前；置顶徽章与置顶按钮按角色显示
+
+评论新增 @提及：新增通知类型 `MENTION(4)`，评论入库时解析 `@用户名`（最多 5 人、跳过自己、仅在评论可见时发送）并给被提及用户发通知；前端把正文里的 @用户名 渲染为站内搜索链接，通知中心新增「提及我的」类型
+
+修正二级评论编辑器表情按钮无效：`VditorComment.vue` 里定义了 emoji 映射表却从未传给 Vditor，补上 `hint.emojiPath` / `hint.emoji` 后工具栏表情可正常插入
+
+评论新增投票：新增 `poll` / `poll_option` / `poll_vote` 三张表与 `PollController`（发起、投票）；投票挂在一级评论上，一条评论一个投票、2~8 个不重复选项、`poll_vote(poll_id, user_id)` 唯一索引保证一人一票，票数与占比由服务端计算；前端 `CommentPoll.vue` 提供选项投票、结果进度条与发起对话框
+
+修正弹幕列表只返回 10 条、AI 删除后稿件评论计数不回退等缺陷
+
+数据库变更见 `SQL_upgrade/upgrade-2026-12-11-comment-top-poll.sql`，`tik_tube.sql` 已同步
+
 ## 2026-10-22
 
 图形验证码的键从 HttpSession ID 改为服务端下发的随机不透明 ID（`COOKIE-VERIFY-KEY`，HttpOnly Cookie 回传，前端无需任何改动）。此前键是各实例自己的会话 ID，多实例部署时「取图片」和「提交表单」落到不同实例就必然验不过，即使验证码本身存在 Redis 里也一样；现在键跟着浏览器走，开启 `open-redis` 后验证码天然跨实例。浏览器没带回键时提示「验证码已失效，请刷新验证码后重试」，不再笼统报验证码错误

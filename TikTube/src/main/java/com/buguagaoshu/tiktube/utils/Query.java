@@ -41,13 +41,16 @@ public class Query<T> {
          * */
         if (params.get(Constant.PAGE) != null) {
             try {
-                curPage = Long.parseLong((String) params.get(Constant.PAGE));
+                // String.valueOf 兼容 Integer/Long/String 入参；
+                // 强转 (String) 遇到 Integer 会 ClassCastException，被下面的 catch 静默吞掉后
+                // 参数直接失效（弹幕列表曾因此永远只返回默认 10 条）
+                curPage = Long.parseLong(String.valueOf(params.get(Constant.PAGE)).trim());
             } catch (Exception ignored) {
             }
         }
         if (params.get(Constant.LIMIT) != null) {
             try {
-                limit = Long.parseLong((String) params.get(Constant.LIMIT));
+                limit = Long.parseLong(String.valueOf(params.get(Constant.LIMIT)).trim());
                 if (limit > WebConfigCache.listMaxCount) {
                     limit = WebConfigCache.listMaxCount;
                 }

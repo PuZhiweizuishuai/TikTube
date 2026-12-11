@@ -10,11 +10,13 @@
         <v-col style="padding-bottom: 0px">
           <PlayerVideo
             v-if="playVideoData != null && adsInfoStatus"
+            :key="playVideoData.id"
             :article="parseInt(id)"
             :video="playVideoData"
             :picurl="videoData.imgUrl"
             :open-ads="openAds"
             :ads-info="adsInfo"
+            @ended="playNextPart"
           />
         </v-col>
       </v-row>
@@ -182,6 +184,14 @@
 
         <!-- 右侧推荐视频（在宽屏下显示） -->
         <v-col v-if="colsWidth === 8" cols="4">
+          <!-- 多 P 播放列表 -->
+          <VideoPlaylist
+            v-if="showPlaylist"
+            class="mb-4"
+            :parts="videoParts"
+            :current="currentPart"
+            @select="selectPart"
+          />
           <v-card class="mb-4">
             <v-card-title class="d-flex align-center">
               <v-icon class="mr-2">mdi-playlist-play</v-icon>
@@ -302,6 +312,7 @@
 <script>
 import TimeUtil from '@/utils/time-util'
 import PlayerVideo from '@/components/player/PlayerVideo.vue'
+import VideoPlaylist from '@/components/player/VideoPlaylist.vue'
 import Comment from '@/views/comment/VideoComment.vue'
 import { useUserStore } from '@/stores/userStore'
 import ShareCard from '@/components/card/ShareCard.vue'
@@ -313,6 +324,7 @@ export default {
   name: 'VideoView',
   components: {
     PlayerVideo,
+    VideoPlaylist,
     Comment,
     ShareCard,
     VideoCared,
@@ -326,6 +338,8 @@ export default {
       id: 0,
       videoData: null,
       playVideoData: null,
+      /** 当前播放的分 P 序号（0 基） */
+      currentPart: 0,
       windowSize: {},
       colsWidth: 8,
       isLiked: false,
@@ -353,6 +367,15 @@ export default {
       }
       return this.videoData.similar.every((item) => item.sort !== null && item.sort !== undefined)
     },
+    /** 分 P 列表：type===0 的视频文件，后端已按 (sort, id) 排序 */
+    videoParts() {
+      if (!this.videoData || !this.videoData.video) return []
+      return this.videoData.video.filter((item) => item.type === 0)
+    },
+    /** 有多 P 时显示播放列表 */
+    showPlaylist() {
+      return this.videoParts.length > 1
+    },
   },
   created() {
     window.scrollTo({
@@ -372,6 +395,20 @@ export default {
       // 处理举报成功的逻辑
       //this.showReportDialog = false
     },
+    /** 切换分 P：换 playVideoData 并把 ?p= 写进 URL（1 基），刷新后停在同一 P */
+    selectPart(index) {
+      if (index === this.currentPart || index < 0 || index >= this.videoParts.length) return
+      this.currentPart = index
+      this.playVideoData = this.videoParts[index]
+      this.$router.replace({ query: { ...this.$route.query, p: String(index + 1) } })
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
+    /** 当前 P 播完自动播下一 P（没有下一 P 就停在当前） */
+    playNextPart() {
+      if (this.currentPart + 1 < this.videoParts.length) {
+        this.selectPart(this.currentPart + 1)
+      }
+    },
     // 控制页面大小
     onResize() {
       this.windowSize = { x: window.innerWidth, y: window.innerHeight }
@@ -385,7 +422,15 @@ export default {
       this.httpGet(`/article/video/${this.id}`, (json) => {
         if (json.status === 200 && json.data.isShow) {
           this.videoData = json.data
-          this.playVideoData = this.videoData.video.find((item) => item.type === 0)
+          const parts = (this.videoData.video || []).filter((item) => item.type === 0)
+          // URL ?p= 定位分 P（1 基）；超出范围回退第一 P
+          const requested = parseInt(this.$route.query.p, 10)
+          const index =
+            Number.isInteger(requested) && requested >= 1 && requested <= parts.length
+              ? requested - 1
+              : 0
+          this.currentPart = index
+          this.playVideoData = parts[index] || null
           document.title = json.data.title
           // 假设数据中包含点赞和点踩数量，如果没有则使用默认值
           this.likeCount = json.data.likeCount || 0

@@ -42,6 +42,7 @@ CREATE TABLE `article`  (
   `duration` double NULL DEFAULT NULL COMMENT '视频长度（秒）',
   `pixels_number` bigint NULL DEFAULT NULL COMMENT '像素数，超过1080*1920即为高清',
   `frame_rate` double NULL DEFAULT NULL COMMENT '帧率',
+  `video_count` int NOT NULL DEFAULT 1 COMMENT '多 P 数量（视频分 P / 播放列表长度），单 P 为 1',
   `ua` varchar(999) NULL DEFAULT NULL COMMENT '发布时浏览器UA',
   `ip` varchar(45) NULL DEFAULT NULL COMMENT '发布时IP地址',
   `city` varchar(255) NULL DEFAULT NULL COMMENT '发布时所在城市',
@@ -98,6 +99,7 @@ CREATE TABLE `comment`  (
   `ai_examine_message` varchar(999) NULL DEFAULT NULL COMMENT 'AI审核意见',
   `ai_examine_token` bigint NULL DEFAULT NULL COMMENT 'AI审核消耗token数',
   `ai_examine_id` int NULL DEFAULT NULL COMMENT '使用的模型ID',
+  `is_top` int NOT NULL DEFAULT 0 COMMENT '是否置顶【0 否， 1 是】仅一级评论有效',
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_comment_article`(`article_id`) USING BTREE,
   INDEX `idx_comment_user`(`user_id`) USING BTREE,
@@ -108,6 +110,53 @@ CREATE TABLE `comment`  (
   -- 管理后台概览按天统计全站评论新增：(正常评论, 时间)
   INDEX `idx_comment_status_time`(`status`, `create_time`) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for poll（评论投票）
+-- ----------------------------
+DROP TABLE IF EXISTS `poll`;
+CREATE TABLE `poll`  (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `comment_id` bigint NOT NULL COMMENT '发起投票的一级评论ID（投票挂在评论上，随评论一起展示）',
+  `article_id` bigint NOT NULL COMMENT '所属稿件ID',
+  `user_id` bigint NOT NULL COMMENT '发起人ID',
+  `question` varchar(255) NOT NULL COMMENT '投票问题',
+  `status` int NOT NULL DEFAULT 0 COMMENT '【0 进行中， 1 已结束】',
+  `end_time` bigint NULL DEFAULT NULL COMMENT '结束时间（毫秒时间戳，NULL 表示不限）',
+  `create_time` bigint NOT NULL COMMENT '创建时间（毫秒时间戳）',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_poll_comment`(`comment_id`) USING BTREE,
+  INDEX `idx_poll_article`(`article_id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '评论投票' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for poll_option（投票选项）
+-- ----------------------------
+DROP TABLE IF EXISTS `poll_option`;
+CREATE TABLE `poll_option`  (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `poll_id` bigint NOT NULL COMMENT '所属投票ID',
+  `content` varchar(255) NOT NULL COMMENT '选项文本',
+  `sort` int NOT NULL DEFAULT 0 COMMENT '选项顺序，越小越靠前',
+  PRIMARY KEY (`id`) USING BTREE,
+  INDEX `idx_poll_option_poll`(`poll_id`, `sort`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '投票选项' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for poll_vote（投票记录）
+-- ----------------------------
+DROP TABLE IF EXISTS `poll_vote`;
+CREATE TABLE `poll_vote`  (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `poll_id` bigint NOT NULL COMMENT '所属投票ID',
+  `option_id` bigint NOT NULL COMMENT '选择的选项ID',
+  `user_id` bigint NOT NULL COMMENT '投票人ID',
+  `create_time` bigint NOT NULL COMMENT '投票时间（毫秒时间戳）',
+  PRIMARY KEY (`id`) USING BTREE,
+  -- 一人一票：同一投票下同一用户只能有一条记录
+  UNIQUE INDEX `uk_poll_vote_user`(`poll_id`, `user_id`) USING BTREE,
+  INDEX `idx_poll_vote_option`(`option_id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '投票记录' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for danmaku
@@ -208,6 +257,7 @@ CREATE TABLE `file_table`  (
   `upload_user_id` bigint NOT NULL COMMENT '上传人',
   `type` int NOT NULL COMMENT '文件类型 【0 视频， 1 图片， 2 其它附件， 3 头像数据， 4 顶部大图数据】',
   `suffix_name` varchar(255) NOT NULL COMMENT '后缀名',
+  `file_hash` varchar(64) NULL COMMENT '文件 SHA-256，用于秒传与去重',
   `duration` double NULL DEFAULT NULL COMMENT '视频长度（秒）',
   `status` int NOT NULL DEFAULT 0 COMMENT '文件存储状态 【0 未保存的临时文件，后期删除， 1 保存成功并发布的文件】',
   `height` int NULL DEFAULT NULL COMMENT '视频高度',
@@ -219,13 +269,42 @@ CREATE TABLE `file_table`  (
   `ip` varchar(45) NULL DEFAULT NULL COMMENT '上传时IP地址',
   `city` varchar(255) NULL DEFAULT NULL COMMENT '上传时所在城市',
   `save_location` int NOT NULL DEFAULT 0 COMMENT '存储位置 【0 默认本地】',
+  `sort` int NOT NULL DEFAULT 0 COMMENT '多 P 顺序（同一稿件内视频的分 P 序号，从 0 开始）',
   PRIMARY KEY (`id`) USING BTREE,
   INDEX `idx_file_article`(`article_id`) USING BTREE,
   INDEX `idx_file_upload_user`(`upload_user_id`) USING BTREE,
   INDEX `idx_file_type`(`type`) USING BTREE,
   INDEX `idx_file_suffix`(`suffix_name`) USING BTREE,
-  INDEX `idx_file_new_name`(`file_new_name`) USING BTREE
+  INDEX `idx_file_new_name`(`file_new_name`) USING BTREE,
+  INDEX `idx_file_hash`(`file_hash`) USING BTREE
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '文件表' ROW_FORMAT = DYNAMIC;
+
+-- ----------------------------
+-- Table structure for upload_task
+-- ----------------------------
+DROP TABLE IF EXISTS `upload_task`;
+CREATE TABLE `upload_task`  (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `upload_id` varchar(64) NOT NULL COMMENT '对外会话 ID（随机不可枚举）',
+  `user_id` bigint NOT NULL,
+  `file_original_name` varchar(255) NOT NULL COMMENT '文件原始名',
+  `suffix_name` varchar(32) NOT NULL COMMENT '后缀名',
+  `total_size` bigint NOT NULL COMMENT '文件总大小（字节）',
+  `chunk_size` int NOT NULL COMMENT '分片大小（字节）',
+  `total_chunks` int NOT NULL COMMENT '分片总数',
+  `received_chunks` int NOT NULL DEFAULT 0 COMMENT '已收分片数（冗余计数，以分片目录实际文件为准）',
+  `file_hash` varchar(64) NULL DEFAULT NULL COMMENT '可选，整体 SHA-256，用于秒传与完整性校验',
+  `save_location` int NOT NULL DEFAULT 0 COMMENT '存储位置 【0 默认本地】',
+  `status` tinyint NOT NULL DEFAULT 0 COMMENT '0 上传中 1 合并中 2 完成 3 失败 4 已取消',
+  `error_message` varchar(500) NULL DEFAULT NULL COMMENT '失败原因',
+  `file_id` bigint NULL DEFAULT NULL COMMENT '合并完成后写入的 file_table.id，供 complete 幂等重放',
+  `create_time` bigint NOT NULL COMMENT '创建时间（毫秒时间戳）',
+  `update_time` bigint NOT NULL COMMENT '更新时间（毫秒时间戳）',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_upload_id`(`upload_id`) USING BTREE,
+  INDEX `idx_upload_user_status`(`user_id`, `status`) USING BTREE,
+  INDEX `idx_upload_create_time`(`create_time`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '分片上传会话' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for invitation_code

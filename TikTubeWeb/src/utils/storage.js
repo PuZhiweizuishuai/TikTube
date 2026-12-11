@@ -14,6 +14,8 @@ export const STORAGE_KEYS = {
   WEB_INFO: 'webInfo',
   THEME_MODE: 'themeMode',
   SEARCH_HISTORY: 'searchHistory',
+  /** 分片上传续传记录（key 内含 userId，按用户隔离） */
+  UPLOAD_TASKS: 'uploadTasks',
 }
 
 function getStore() {
@@ -83,6 +85,25 @@ export function removeKey(key) {
   if (!store) return
   try {
     store.removeItem(key)
+  } catch {
+    /* ignore */
+  }
+}
+
+/**
+ * 按前缀批量删除（如登出时清掉某用户的全部草稿 key）。
+ * 前缀匹配用 startsWith，key 里不含正则元字符转义问题。
+ */
+export function removeKeysByPrefix(prefix) {
+  const store = getStore()
+  if (!store) return
+  try {
+    const doomed = []
+    for (let i = 0; i < store.length; i++) {
+      const key = store.key(i)
+      if (key && key.startsWith(prefix)) doomed.push(key)
+    }
+    doomed.forEach((key) => store.removeItem(key))
   } catch {
     /* ignore */
   }

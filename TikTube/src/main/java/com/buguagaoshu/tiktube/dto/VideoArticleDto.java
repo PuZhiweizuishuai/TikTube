@@ -49,4 +49,11 @@ public class VideoArticleDto implements ArticleDraft {
 
     @NotNull(message = "视频文件必须上传")
     private FileTableEntity video;
+
+    /**
+     * 多 P 视频列表（播放列表）：每项只取 {@code id}，顺序即 P 序。
+     * 为空时回退到单 P 的 {@link #video} 字段，兼容旧前端。
+     */
+    @Size(max = 100, message = "分 P 数量不能超过 100")
+    private List<FileTableEntity> videos;
 }

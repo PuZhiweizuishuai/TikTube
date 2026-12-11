@@ -140,5 +140,7 @@ public class ArticleEntityFactory {
         article.setDislikeCount(0L);
         article.setCommentCount(0L);
         article.setDanmakuCount(0L);
+        // 视频稿件随后会被 applyVideoFields 覆盖为实际分 P 数；文本稿件保持 1
+        article.setVideoCount(1);
     }
 }

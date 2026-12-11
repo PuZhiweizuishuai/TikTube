@@ -128,6 +128,9 @@ public class ArticleViewData {
      * */
     private Double frameRate;
 
+    /** 多 P 数量（视频分 P / 播放列表长度），单 P 为 1 */
+    private Integer videoCount;
+
     private Double sort;
 
     private List<FileTableEntity> video;

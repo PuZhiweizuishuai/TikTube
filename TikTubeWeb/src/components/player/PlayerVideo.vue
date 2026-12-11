@@ -16,6 +16,7 @@ import { useMessage } from '@/composables/useMessage'
 
 export default {
   name: 'PlayerVideo',
+  emits: ['get-instance', 'ended'],
   props: {
     video: {
       type: Object,
@@ -122,7 +123,11 @@ export default {
       })
 
       this.instance.on('pause', () => clearInterval(this.playLogTask))
-      this.instance.on('video:ended', () => clearInterval(this.playLogTask))
+      // 播完通知父组件（多 P 自动连播）；同时清掉续播上报定时器
+      this.instance.on('video:ended', () => {
+        clearInterval(this.playLogTask)
+        this.$emit('ended')
+      })
       this.instance.on('destroy', () => clearInterval(this.playLogTask))
     },
     /** 播放量上报（失败不影响观看） */

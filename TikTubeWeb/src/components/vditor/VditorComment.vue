@@ -132,6 +132,12 @@ export default {
           index: 10000,
         },
         height: 200,
+        // 表情：data 里已有 emojis 表，但之前没传给 Vditor，工具栏的 emoji 按钮点了没反应；
+        // emojiPath 指向站内 /emoji 静态目录（doge/huaji/trollface 三张图就在这里）
+        hint: {
+          emojiPath: '/emoji',
+          emoji: this.emojis,
+        },
         // cdn: '/vditor',
         // theme: {
         //   path: '/vditor/dist/css/content-theme'
@@ -156,7 +162,7 @@ export default {
         //       .replace('/\\s/g', '')
         //   }
         // },
-        blur: (input) => {
+        blur: () => {
           this.$emit('vditor-input', this.contentEditor.getValue())
         },
         after: () => {

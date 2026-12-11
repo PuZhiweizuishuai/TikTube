@@ -54,5 +54,14 @@ public interface FileTableService extends IService<FileTableEntity> {
      * 更新文件信息
      * */
     boolean updateFileInfo(FileTableEntity fileTableEntity);
+
+    /**
+     * 秒传：按文件指纹 + 大小找一份可用的视频文件。
+     * 只返回视频类型的记录，避免拿图片/附件的 hash 去命中。
+     *
+     * @param fileHash 文件 SHA-256
+     * @param size     文件大小
+     */
+    FileTableEntity findVideoByHash(String fileHash, long size);
 }
 

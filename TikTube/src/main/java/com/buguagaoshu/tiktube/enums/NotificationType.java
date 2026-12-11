@@ -12,6 +12,7 @@ public enum NotificationType {
     REPLY_COMMENT(1, "回复评论"),
     LIKE_POST(2, "点赞帖子"),
     LIKE_COMMENT(3, "点赞评论"),
+    MENTION(4, "提及我的"),
     // 不知道还有啥类型，先空着吧
     // 管理员发布的通知，如稿件被删除，稿件审核通过，账号消息等等
     SYSTEM(10, "系统通知"),

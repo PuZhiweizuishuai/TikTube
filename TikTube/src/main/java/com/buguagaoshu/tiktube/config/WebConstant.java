@@ -107,4 +107,16 @@ public class WebConstant {
     public final static int SIMPLE_CURRENT_LIMITING_TYPE_COMMENT = 2;
     public final static int SIMPLE_CURRENT_LIMITING_TYPE_DANMAKU = 3;
     public final static int SIMPLE_CURRENT_LIMITING_TYPE_ARTICLE_PASSWORD = 4;
+
+    /**
+     * 分片上传会话创建（init）限流。
+     * 只限 init：chunk 接口一秒要发好几个分片，套这个 10 秒 1 次的窗口会直接没法用。
+     */
+    public final static int SIMPLE_CURRENT_LIMITING_TYPE_UPLOAD_INIT = 5;
+
+    /**
+     * 分片上传会话的保留时间：24 小时后由定时任务连同临时目录一起回收。
+     * 「complete 失败保留分片便于重试」靠的就是这段窗口。
+     */
+    public final static long UPLOAD_TASK_TTL = 86400000L;
 }

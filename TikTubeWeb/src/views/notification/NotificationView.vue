@@ -426,6 +426,7 @@ export default {
         1: { text: '评论回复', icon: 'mdi-comment-text', color: 'indigo' },
         2: { text: '帖子点赞', icon: 'mdi-thumb-up', color: 'pink' },
         3: { text: '评论点赞', icon: 'mdi-thumb-up-outline', color: 'pink-lighten-2' },
+        4: { text: '提及我的', icon: 'mdi-at', color: 'cyan' },
         10: { text: '系统通知', icon: 'mdi-bell', color: 'green' },
         11: { text: '举报\\意见反馈\\申诉', icon: 'mdi-flag', color: 'red' },
       },

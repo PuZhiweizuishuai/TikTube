@@ -83,6 +83,19 @@ const showReplyTarget = computed(
   () => props.father && props.comment && props.comment.parentCommentId !== props.father.id
 )
 
+/**
+ * @提及渲染：把正文里的 @用户名 变成指向站内搜索的链接。
+ * 用户名只允许中英文/数字/下划线/短横线（后端同款正则），所以可以直接拼 markdown 链接；
+ * encodeURIComponent 保证中文用户名也能正确进 query。
+ */
+const displayMarkdown = computed(() => {
+  const text = props.comment?.comment || ''
+  if (!text.includes('@')) return text
+  return text.replace(/@([A-Za-z0-9_\u4e00-\u9fa5-]{2,30})/g, (match, name) => {
+    return `[@${name}](/search?key=${encodeURIComponent(name)})`
+  })
+})
+
 async function toggleLike() {
   const result = await toggleLikeRequest()
   showMessage(result.message, result.ok ? 'success' : 'error')
@@ -141,8 +154,11 @@ function reply() {
         <slot name="content-above" />
 
         <div class="comment-card__content text-body-2 mt-1">
-          <ShowMarkdown :markdown="comment.comment" :anchor="0" />
+          <ShowMarkdown :markdown="displayMarkdown" :anchor="0" />
         </div>
+
+        <!-- 正文下方：一级评论用它挂投票卡片 -->
+        <slot name="content-below" />
 
         <!-- 操作区：紧跟正文左侧 -->
         <div class="comment-card__actions d-flex align-center mt-1">

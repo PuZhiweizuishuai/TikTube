@@ -48,8 +48,13 @@ spring:
   servlet:
     multipart:
       enabled: true
-      max-file-size: 100000000MB
-      max-request-size: 1024000000MB
+      # 真实上限，不要再配成「不限制」：
+      # 容器会把整个 multipart 先落临时文件，无限上限等于任一登录用户可打满磁盘。
+      # 视频分片上传后单个请求只承载一个分片（≤32MB），这里的上限主要约束旧的单请求通道。
+      max-file-size: 512MB
+      max-request-size: 520MB
+      # 小于该阈值的表单字段留在内存，超过才落临时文件；默认 0B 是所有请求都先落盘
+      file-size-threshold: 2MB
   data:
     redis:
       host: 192.168.0.100

@@ -16,6 +16,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Repository;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -243,6 +244,79 @@ public class FileRepositoryImpl implements FileRepository {
         fileTableEntity.setFrameRate(videoInfo.getFrameRate());
         fileTableEntity.setInfo(videoInfo.toJson());
         return true;
+    }
+
+    /**
+     * 用本地文件解析视频信息（可 seek，避开 InputStream 版的线性 skip）
+     */
+    private boolean fillVideoInfoFromFile(File videoFile, FileTableEntity fileTableEntity) {
+        VideoInfo videoInfo = FFmpegUtils.getVideoInfo(videoFile);
+        if (videoInfo == null) {
+            log.warn("视频文件无法解析: {}", fileTableEntity.getFileNewName());
+            return false;
+        }
+        fileTableEntity.setDuration(videoInfo.getDuration());
+        fileTableEntity.setHeight(videoInfo.getHeight());
+        fileTableEntity.setWidth(videoInfo.getWidth());
+        fileTableEntity.setPixelsNumber((long) videoInfo.getWidth() * videoInfo.getHeight());
+        fileTableEntity.setFrameRate(videoInfo.getFrameRate());
+        fileTableEntity.setInfo(videoInfo.toJson());
+        return true;
+    }
+
+    /**
+     * 分片上传合并产物入库。
+     *
+     * <p>顺序与 {@link #save} 保持一致：先解析（坏文件不白占磁盘）、再落存储、最后写库；
+     * 写库失败要把已落盘的文件删掉。区别是数据源为本地文件，因此：
+     * <ul>
+     *   <li>解析走 {@code FFmpegUtils.getVideoInfo(File)}，不再被 InputStream 的线性 seek 拖慢；</li>
+     *   <li>落存储走 {@code storeLocalFile}，本地模式直接 move（跨分区降级 copy）；</li>
+     *   <li>失败时<b>保留</b>合并产物，由调用方决定重试还是丢弃。</li>
+     * </ul>
+     */
+    @Override
+    public FileTableEntity videoFileSaveFromLocal(Path mergedFile, String suffix, String originalName,
+                                                  Long userId, String fileHash) {
+        if (mergedFile == null || !Files.isRegularFile(mergedFile) || userId == null) {
+            return null;
+        }
+        int saveLocation = WebConfig.FILE_SAVE_LOCATION;
+        String path = saveLocation == 0 ? FileTypeEnum.filePath() : FileTypeEnum.ossFilePath();
+        String filename = FileTypeEnum.newFilename(suffix);
+        long size;
+        try {
+            size = Files.size(mergedFile);
+        } catch (IOException e) {
+            log.error("读取合并文件大小失败: {}", mergedFile, e);
+            return null;
+        }
+
+        FileTableEntity fileTableEntity = FileUtils.createFileTableEntity(filename, suffix, path, size,
+                originalName, userId, FileTypeEnum.VIDEO.getCode(), saveLocation);
+        fileTableEntity.setFileHash(fileHash);
+        boolean stored = false;
+
+        try {
+            if (!fillVideoInfoFromFile(mergedFile.toFile(), fileTableEntity)) {
+                return null;
+            }
+            stored = fileStorageRouter.storeLocalFile(mergedFile, path, filename) != null;
+            if (!stored) {
+                return null;
+            }
+            if (!fileTableService.save(fileTableEntity)) {
+                throw new IllegalStateException("文件表未写入任何记录");
+            }
+            return fileTableEntity;
+        } catch (Exception e) {
+            log.error("分片上传文件入库失败，用户ID：{}，文件名：{}，错误：{}", userId, originalName, e.getMessage(), e);
+            if (stored) {
+                deleteFile(fileTableEntity);
+                log.warn("文件表写入失败，已回滚存储文件: {}", fileTableEntity.getFileUrl());
+            }
+            return null;
+        }
     }
 
     /**

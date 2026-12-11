@@ -188,6 +188,7 @@ import UploadSubmitBar from '@/components/upload/UploadSubmitBar.vue'
 import StringUtils from '@/utils/string-utils'
 import AppSnackbar from '@/components/common/AppSnackbar.vue'
 import { useMessage } from '@/composables/useMessage'
+import { loadDraft, saveDraft, clearDraft } from '@/composables/useDraft'
 export default {
   components: {
     FilePondUpdate,
@@ -237,6 +238,8 @@ export default {
       showThumbnailCapture: false,
       editCode: -1,
       showUploadFlie: true,
+      /** 草稿写入防抖计时器 */
+      draftTimer: null,
     }
   },
   computed: {
@@ -276,6 +279,14 @@ export default {
         this.$emit('checklist', value)
       },
     },
+    // 表单字段一变就防抖写草稿；已上传的视频/封面记录（id）也一起存，
+    // 刷新后回填可继续投稿（文件本身在服务端，不依赖本地句柄）
+    article: {
+      deep: true,
+      handler() {
+        this.scheduleDraftSave()
+      },
+    },
   },
   created() {
     this.getCategory()
@@ -284,9 +295,72 @@ export default {
 
     if (this.editCode && this.editCode !== -1) {
       this.editVideo()
+    } else {
+      // 新建态：恢复表单草稿（视频文件句柄无法持久化，只能恢复文字/封面等字段）
+      const draft = loadDraft('video', 'new')
+      if (draft) {
+        this.restoreDraft(draft)
+      }
     }
   },
   methods: {
+    /** 回填草稿：只恢复表单字段与已入库的视频/封面记录，不恢复本地文件句柄 */
+    restoreDraft(draft) {
+      this.article.title = draft.title || ''
+      this.article.describe = draft.describe || ''
+      this.article.imgUrl = draft.imgUrl || ''
+      this.article.imageId = draft.imageId || ''
+      this.article.tag = Array.isArray(draft.tag) ? [...draft.tag] : []
+      this.article.category = typeof draft.category === 'number' ? draft.category : -1
+      this.selectedMainCategory = draft.selectedMainCategory || null
+      this.selectedSubCategory = draft.selectedSubCategory || null
+      // 视频记录是服务端的 file_table 行，能恢复则恢复；
+      // 没恢复到就保持「待上传」状态（本地文件句柄刷新后必然丢失）
+      if (draft.video && draft.video.id) {
+        this.article.video = draft.video
+        this.showUploadFlie = false
+      }
+      const savedAt = new Date(draft.updatedAt).toLocaleString()
+      this.showSuccessMessage(
+        `已恢复上次未提交的草稿（保存于 ${savedAt}）` +
+          (draft.video && draft.video.id ? '' : '；视频文件需要重新选择')
+      )
+    },
+
+    /** 把当前表单写进草稿（含已入库的视频记录，便于刷新后继续投稿） */
+    persistDraft() {
+      saveDraft('video', 'new', {
+        title: this.article.title,
+        describe: this.article.describe,
+        imgUrl: this.article.imgUrl,
+        imageId: this.article.imageId,
+        tag: [...this.article.tag],
+        category: this.article.category,
+        selectedMainCategory: this.selectedMainCategory,
+        selectedSubCategory: this.selectedSubCategory,
+        video: this.article.video && this.article.video.id ? this.article.video : null
+      })
+    },
+
+    /** 500ms 防抖写草稿 */
+    scheduleDraftSave() {
+      if (this.editCode !== -1) return // 编辑态以服务端为准，不写草稿
+      if (this.draftTimer) clearTimeout(this.draftTimer)
+      this.draftTimer = setTimeout(() => {
+        this.draftTimer = null
+        this.persistDraft()
+      }, 500)
+    },
+
+    /** 投稿成功后清空草稿 */
+    discardDraft() {
+      if (this.draftTimer) {
+        clearTimeout(this.draftTimer)
+        this.draftTimer = null
+      }
+      clearDraft('video', 'new')
+    },
+
     editVideo() {
       this.httpGet(`/article/edit/${this.editCode}`, (json) => {
         if (json.data != null) {
@@ -409,6 +483,8 @@ export default {
         this.isSubmitting = false
 
         if (json.status === 200) {
+          // 投稿成功 → 草稿立即清掉，刷新后不再回填
+          this.discardDraft()
           this.showSuccessMessage(
             this.editCode !== -1 ? '更新成功' : '投稿成功，等待审核通过后你就可以看到你的视频了'
           )

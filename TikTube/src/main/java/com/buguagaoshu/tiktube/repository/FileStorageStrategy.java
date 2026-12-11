@@ -2,6 +2,8 @@ package com.buguagaoshu.tiktube.repository;
 
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Path;
+
 /**
  * 文件存储策略
  *
@@ -28,6 +30,19 @@ public interface FileStorageStrategy {
      * @return 可访问的文件地址，失败返回 null
      */
     String store(MultipartFile file, String path, String filename);
+
+    /**
+     * 把本地已存在的文件落到该策略的存储位置（分片上传合并产物走这条，避免再复制一遍）
+     *
+     * <p>本地策略用 {@code move} 直接换目录（跨分区时降级为 copy + delete）；
+     * 对象存储策略把本地文件一次性 {@code putObject} 上去。
+     *
+     * @param source   本地源文件
+     * @param path     目录（已按存储位置生成好）
+     * @param filename 文件名（含后缀）
+     * @return 可访问的文件地址，失败返回 null
+     */
+    String storeLocalFile(Path source, String path, String filename);
 
     /**
      * 删除文件

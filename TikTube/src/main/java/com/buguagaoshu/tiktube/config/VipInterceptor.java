@@ -41,9 +41,17 @@ public class VipInterceptor implements HandlerInterceptor {
     private enum PostApi {
         /**
          * 发布视频、上传视频文件、上传视频封面
+         *
+         * <p>{@code /api/upload/video/*} 是分片上传的五个接口。拦截器用
+         * {@code postApi.match(servletPath)} 做<b>精确</b>匹配，漏登记的路径
+         * {@code postApi == null} 会直接放行 —— 后台「关闭普通用户投稿视频」
+         * 的开关就会对分片接口完全失效。新增上传通道时必须同步登记。
          */
         VIDEO("当前系统设置未开放普通用户投稿视频！",
-                List.of("/api/article/video", "/api/upload/video", "/api/upload/photo")),
+                List.of("/api/article/video", "/api/upload/video", "/api/upload/photo",
+                        "/api/upload/video/init", "/api/upload/video/status",
+                        "/api/upload/video/chunk", "/api/upload/video/complete",
+                        "/api/upload/video/abort")),
         /**
          * 发布文章、上传文章正文素材与文章封面
          */
@@ -81,19 +89,41 @@ public class VipInterceptor implements HandlerInterceptor {
 
     /**
      * 拦截器需要注册的全部接口
+     *
+     * <p>除了精确路径，还要注册 {@code path + "/**"}：{@code match} 允许前缀兜底，
+     * 而 Spring 的 {@code addPathPatterns} 不做前缀匹配，
+     * {@code /api/upload/video/status/{uploadId}} 这类带路径变量的接口必须靠 {@code /**} 才能命中拦截器。
      */
     public static String[] postApiPaths() {
-        List<String> paths = new ArrayList<>();
+        List<String> patterns = new ArrayList<>();
         for (PostApi postApi : PostApi.values()) {
-            paths.addAll(postApi.paths);
+            for (String path : postApi.paths) {
+                patterns.add(path);
+                patterns.add(path + "/**");
+            }
         }
-        return paths.toArray(new String[0]);
+        return patterns.toArray(new String[0]);
     }
 
+    /**
+     * 接口归属哪个投稿开关
+     *
+     * <p>先按精确路径查一遍，全部落空才做前缀兜底。
+     * 顺序不能反过来：{@code /api/article/video/update}（MANAGE）是
+     * {@code /api/article/video}（VIDEO）的子路径，先做前缀会把它误判成 VIDEO，
+     * 导致「改稿」跟着「发视频」的开关走。
+     */
     private static PostApi match(String servletPath) {
         for (PostApi postApi : PostApi.values()) {
             if (postApi.paths.contains(servletPath)) {
                 return postApi;
+            }
+        }
+        for (PostApi postApi : PostApi.values()) {
+            for (String path : postApi.paths) {
+                if (servletPath.startsWith(path + "/")) {
+                    return postApi;
+                }
             }
         }
         return null;

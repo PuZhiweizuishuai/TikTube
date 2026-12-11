@@ -64,6 +64,16 @@ public class CommentWithUserVo {
      */
     private Boolean liked;
 
+    /**
+     * 是否置顶【0 否， 1 是】
+     */
+    private Integer isTop;
+
+    /**
+     * 该评论上挂的投票（无投票时为 null）
+     */
+    private PollView poll;
+
 
     /**
      *

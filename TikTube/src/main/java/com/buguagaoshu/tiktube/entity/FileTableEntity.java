@@ -73,6 +73,12 @@ public class FileTableEntity {
     private String suffixName;
 
     /**
+     * 文件 SHA-256，用于秒传与去重。
+     * 分片上传合并时实算写入；旧的单请求上传通道暂不写（保持 NULL）。
+     */
+    private String fileHash;
+
+    /**
      * 视频长度
      * */
     private Double duration;
@@ -91,6 +97,11 @@ public class FileTableEntity {
      * 帧率
      * */
     private Double frameRate;
+
+    /**
+     * 多 P 顺序（同一稿件内视频的分 P 序号，从 0 开始）；封面等非视频文件为 0
+     * */
+    private Integer sort;
 
 
     /**

@@ -95,14 +95,16 @@
 
       <article-segment
         v-for="(segment, index) in articleSegments"
-        :key="index"
+        :key="segment.uid"
         :ref="`segment${index}`"
         :segment="segment"
         :index="index"
         :segments="articleSegments"
         :article-type-options="articleTypeOptions"
+        :cachekey="segCacheKey(segment)"
         @update-content="updateSegmentContent"
         @update-type="updateSegmentType"
+        @update-password="updateSegmentPassword"
         @remove-segment="removeSegment"
       ></article-segment>
       <div v-if="!articleSegments.length" class="text-body-2 text-medium-emphasis">
@@ -153,6 +155,13 @@ import UploadSectionCard from '@/components/upload/UploadSectionCard.vue'
 import CoverUploadPanel from '@/components/upload/CoverUploadPanel.vue'
 import UploadSubmitBar from '@/components/upload/UploadSubmitBar.vue'
 import { useMessage } from '@/composables/useMessage'
+import {
+  loadDraft,
+  saveDraft,
+  clearDraft,
+  draftSegKey,
+  newSegmentUid
+} from '@/composables/useDraft'
 
 export default {
   components: {
@@ -204,7 +213,9 @@ export default {
       selectedSubCategory: null,
       nowCategory: {},
       isSubmitting: false,
-      editCode: -1
+      editCode: -1,
+      /** 草稿写入防抖计时器 */
+      draftTimer: null
     }
   },
   computed: {
@@ -248,6 +259,19 @@ export default {
         this.$emit('checklist', value)
       },
     },
+    // 表单字段/段落结构一变就防抖写草稿（正文由 Vditor cache 自己写，不经这里）
+    article: {
+      deep: true,
+      handler() {
+        this.scheduleDraftSave()
+      },
+    },
+    articleSegments: {
+      deep: true,
+      handler() {
+        this.scheduleDraftSave()
+      },
+    },
   },
   created() {
     this.getCategory()
@@ -257,33 +281,121 @@ export default {
     if (this.editCode && this.editCode !== -1) {
       this.editArticle()
     } else {
-      this.articleSegments.push(
-        {
-          content: '',
-          type: 0, // 默认为普通文章
-          password: '', // 加密文章密码
-          sort: 0 // 排序值从0开始
-        }
-      )
+      // 新建态：先尝试恢复草稿（表单字段 + 段落结构；正文由 Vditor cache 自己恢复）
+      const draft = loadDraft('article', 'new')
+      if (draft) {
+        this.restoreDraft(draft)
+      } else {
+        this.articleSegments.push(this.newSegment())
+      }
     }
   },
   methods: {
+    /** 新段落对象（uid 稳定，Vditor cache key 与它绑定，删除段落时按 uid 清 key） */
+    newSegment(content = '', type = 0, sort = 0, uid = null) {
+      return {
+        uid: uid || newSegmentUid(),
+        content,
+        type,
+        password: '',
+        sort
+      }
+    },
+
+    /** 段落正文的 Vditor cache key；编辑态用稿件 id 命名空间，与新建态草稿隔离 */
+    segCacheKey(segment) {
+      const draftId = this.editCode !== -1 ? `edit-${this.editCode}` : 'new'
+      return draftSegKey(draftId, segment.uid)
+    },
+
+    /** 回填草稿：表单字段 + 段落结构。加密段落只恢复 type，密码必须重新输入 */
+    restoreDraft(draft) {
+      this.article.title = draft.title || ''
+      this.article.describe = draft.describe || ''
+      this.article.imgUrl = draft.imgUrl || ''
+      this.article.imageId = draft.imageId || ''
+      this.article.tag = Array.isArray(draft.tag) ? [...draft.tag] : []
+      this.article.category = typeof draft.category === 'number' ? draft.category : -1
+      this.selectedMainCategory = draft.selectedMainCategory || null
+      this.selectedSubCategory = draft.selectedSubCategory || null
+      if (draft.selectedMainCategory) {
+        // 主分区选择后加载子分区列表（分区数据来自 getCategory，可能还没回来，
+        // 这里只是设置选择值，子分区列表加载后再回填 selectedSubCategory 已由上面赋值覆盖）
+        this.nowCategory = this.categoryMap.Get(draft.selectedMainCategory) || this.nowCategory
+        const c = this.nowCategory.children
+        if (c) {
+          this.categoryChildren = []
+          for (let i = 0; i < c.length; i++) {
+            this.categoryChildren.push(c[i].name)
+          }
+        }
+      }
+
+      const segs = Array.isArray(draft.segments) ? draft.segments : []
+      // uid 必须沿用草稿里存的：正文缓存 key（segCacheKey）跟 uid 绑定，
+      // 换新 uid 就找不到缓存了
+      this.articleSegments = segs.map((seg, idx) =>
+        this.newSegment('', seg.type ?? 0, seg.sort ?? idx, seg.uid)
+      )
+      // 注意：段落正文不在 meta 里，由各自 Vditor cache（segCacheKey）在编辑器初始化时恢复；
+      // 加密段落密码不落盘，恢复后要求重新输入（只保留 type）
+      const hasEncrypted = this.articleSegments.some((s) => s.type === 2)
+      const savedAt = new Date(draft.updatedAt).toLocaleString()
+      this.showSuccessMessage(
+        `已恢复上次未提交的草稿（保存于 ${savedAt}）` +
+          (hasEncrypted ? '；加密段落的密码不会保存，请重新输入' : '')
+      )
+    },
+
+    /** 把当前表单写进草稿（不含正文、不含密码；正文由 Vditor cache 实时写） */
+    persistDraft() {
+      saveDraft('article', 'new', {
+        title: this.article.title,
+        describe: this.article.describe,
+        imgUrl: this.article.imgUrl,
+        imageId: this.article.imageId,
+        tag: [...this.article.tag],
+        category: this.article.category,
+        selectedMainCategory: this.selectedMainCategory,
+        selectedSubCategory: this.selectedSubCategory,
+        segments: this.articleSegments.map((seg) => ({
+          uid: seg.uid,
+          type: seg.type,
+          sort: seg.sort
+        }))
+      })
+    },
+
+    /** 500ms 防抖写草稿，避免每次按键都打 localStorage */
+    scheduleDraftSave() {
+      if (this.editCode !== -1) return // 编辑态以服务端为准，不写草稿
+      if (this.draftTimer) clearTimeout(this.draftTimer)
+      this.draftTimer = setTimeout(() => {
+        this.draftTimer = null
+        this.persistDraft()
+      }, 500)
+    },
+
+    /** 投稿成功后清空草稿（meta + 各段落正文缓存） */
+    discardDraft() {
+      if (this.draftTimer) {
+        clearTimeout(this.draftTimer)
+        this.draftTimer = null
+      }
+      clearDraft('article', 'new')
+    },
+
     // 添加新段落
     addNewSegment() {
       if (this.articleSegments.length >= 3) {
         this.showErrorMessage('最多只能添加3个段落')
         return
       }
-      
+
       // 找出当前最大的sort值
       const maxSort = Math.max(...this.articleSegments.map(segment => segment.sort))
-      
-      this.articleSegments.push({
-        content: '',
-        type: 0,
-        password: '',
-        sort: maxSort + 1 // 使用最大sort值+1，确保递增
-      })
+
+      this.articleSegments.push(this.newSegment('', 0, maxSort + 1))
     },
     
     // 更新段落内容
@@ -299,9 +411,24 @@ export default {
         this.articleSegments[index].password = ''
       }
     },
+
+    // 更新段落密码（仅加密段落会触发）
+    updateSegmentPassword(index, password) {
+      this.articleSegments[index].password = password
+    },
     
     // 删除段落
     removeSegment(index) {
+      const removed = this.articleSegments[index]
+      // 段落没了，正文缓存必须一起清，否则 key 里的内容会变成孤儿数据；
+      // 之后 index 重排也不影响（key 用 uid 不用 index）
+      if (removed && removed.uid) {
+        try {
+          window.localStorage.removeItem(this.segCacheKey(removed))
+        } catch {
+          /* 隐私模式等异常忽略 */
+        }
+      }
       this.articleSegments.splice(index, 1)
       // 更新排序值
       this.articleSegments.forEach((segment, idx) => {
@@ -350,6 +477,7 @@ export default {
             // 添加所有段落
             editData.text.forEach((item, index) => {
               this.articleSegments.push({
+                uid: newSegmentUid(),
                 content: item.content,
                 type: item.type !== undefined ? item.type : 0,
                 password: item.password || '',
@@ -407,6 +535,8 @@ export default {
         this.isSubmitting = false
 
         if (json.status === 200) {
+          // 投稿成功 → 草稿立即清掉，刷新后不再回填
+          this.discardDraft()
           this.showSuccessMessage(
             this.editCode !== -1 ? '更新成功' : '投稿成功，等待审核通过后你就可以看到你的文章了'
           )
@@ -423,6 +553,17 @@ export default {
           const name = json.data[i].name
           this.category.push(name)
           this.categoryMap.Set(name, json.data[i])
+        }
+        // 草稿恢复发生在分区列表异步回来之前，
+        // 这里补一次子分区列表加载，否则子分区下拉是空的
+        if (this.selectedMainCategory && !this.categoryChildren.length) {
+          this.nowCategory = this.categoryMap.Get(this.selectedMainCategory) || this.nowCategory
+          const c = this.nowCategory.children
+          if (c) {
+            for (let i = 0; i < c.length; i++) {
+              this.categoryChildren.push(c[i].name)
+            }
+          }
         }
       })
     },

@@ -45,6 +45,8 @@ public class FileTableServiceImpl extends ServiceImpl<FileTableDao, FileTableEnt
         wrapper.eq("article_id", id);
         wrapper.eq("type", FileTypeEnum.VIDEO.getCode());
         wrapper.eq("status", FileStatusEnum.USED.getCode());
+        // 多 P 顺序：先按 sort（投稿时的 P 序），再按 id 兜底
+        wrapper.orderByAsc("sort").orderByAsc("id");
         return this.list(wrapper);
     }
 
@@ -53,6 +55,7 @@ public class FileTableServiceImpl extends ServiceImpl<FileTableDao, FileTableEnt
         QueryWrapper<FileTableEntity> wrapper = new QueryWrapper<>();
         wrapper.eq("article_id", id);
         wrapper.eq("status", FileStatusEnum.USED.getCode());
+        wrapper.orderByAsc("sort").orderByAsc("id");
         return this.list(wrapper);
     }
 
@@ -133,5 +136,19 @@ public class FileTableServiceImpl extends ServiceImpl<FileTableDao, FileTableEnt
         return true;
     }
 
-
+    @Override
+    public FileTableEntity findVideoByHash(String fileHash, long size) {
+        if (fileHash == null || fileHash.isEmpty()) {
+            return null;
+        }
+        QueryWrapper<FileTableEntity> wrapper = new QueryWrapper<>();
+        wrapper.eq("file_hash", fileHash);
+        wrapper.eq("size", size);
+        wrapper.eq("type", FileTypeEnum.VIDEO.getCode());
+        // 已被回收的文件不能再拿来秒传
+        wrapper.ne("status", FileStatusEnum.DELETE.getCode());
+        wrapper.orderByDesc("id");
+        wrapper.last("limit 1");
+        return this.getOne(wrapper, false);
+    }
 }

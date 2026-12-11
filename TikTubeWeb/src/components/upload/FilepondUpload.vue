@@ -13,13 +13,14 @@
       :server="server"
       :files="myFiles"
       @init="handleFilePondInit"
-      @processfile="success"
+      @processfile="onProcessFile"
       @addfile="handleFileAdded"
       :instant-upload="false"
     />
-    <!-- :instant-upload="false" 关闭立即上传到服务器 -->
+    <!-- :instant-upload="false" 关闭立即上传到服务器，点文件上的确认按钮才开始 -->
     <div class="video-dropzone__hint text-caption text-medium-emphasis mt-2">
-      支持 MP4 / FLV / MKV，单个文件；上传完成后再填写下方信息
+      支持 MP4 / FLV / MKV，单个文件；大文件自动分片，断网后重新选择同一文件可续传，
+      上传完成后再填写下方信息
     </div>
   </div>
 </template>
@@ -41,42 +42,90 @@ import 'filepond-plugin-image-preview/dist/filepond-plugin-image-preview.min.css
 import FilePondPluginFileValidateType from 'filepond-plugin-file-validate-type'
 import FilePondPluginImagePreview from 'filepond-plugin-image-preview'
 
+import { uploadVideoFile } from '@/utils/chunk-upload'
+import { useUserStore } from '@/stores/userStore'
+
 // Create component
 const FilePond = vueFilePond(FilePondPluginFileValidateType, FilePondPluginImagePreview)
-
-let videMessage = {}
 
 export default {
   name: 'FilePondUpdate',
   components: {
     FilePond,
   },
-  videMessage,
+  emits: ['video', 'file-selected'],
   data() {
     return {
-      videMessage: {},
       myFiles: [],
+      /** 最近一次上传的后端响应信封，processfile 时转发给父组件 */
+      lastResult: null,
+      userId: 0,
+      // FilePond 自定义 process：自己实现「分片 → 并发上传 → 秒传 → 续传 → 合并」，
+      // 不再走 FilePond 默认的单请求上传（超大文件一次 POST 一失败即全量重传）
       server: {
-        url: '/api/upload/video',
-        process: {
-          headers: {},
-          onload(response) {
-            // 返回上传数据
-            videMessage = JSON.parse(response)
-          },
+        process: (fieldName, file, metadata, load, error, progress, abort) => {
+          const handle = uploadVideoFile(file, {
+            userId: this.userId,
+            onProgress: (loaded, total) => {
+              progress(true, loaded, total)
+            },
+          })
+          handle.promise
+            .then((json) => {
+              this.lastResult = json
+              if (json.status === 200) {
+                // load 的入参会存为 serverId，这里只作完成标记用
+                load(json.data && json.data[0] ? String(json.data[0].id) : 'done')
+              } else {
+                this.lastResult = json
+                error(json.message || '上传失败，请重试')
+              }
+            })
+            .catch((err) => {
+              this.lastResult = { status: 500, message: (err && err.message) || '上传失败' }
+              error((err && err.message) || '上传失败')
+            })
+          // FilePond 取消时调用它
+          return {
+            abort: () => {
+              handle.abort()
+              abort()
+            },
+          }
         },
       },
     }
   },
-  created() {},
+  created() {
+    // 续传记录按用户隔离，避免同浏览器多账号串号
+    try {
+      const store = useUserStore()
+      this.userId = (store.userData && store.userData.id) || 0
+    } catch {
+      this.userId = 0
+    }
+  },
   methods: {
     handleFilePondInit() {
       this.myFiles = []
+      this.lastResult = null
       console.log('FilePond has initialized')
       // FilePond instance methods are available on `this.$refs.pond`
     },
-    success() {
-      this.$emit('video', videMessage)
+    /**
+     * processfile：上传成功 / 失败都会触发。
+     * 成功时把后端响应信封转给父组件（{status, data:[FileTableEntity]}，
+     * 父组件按 type===0 取视频记录）；失败时也带出错误文案方便提示。
+     */
+    onProcessFile(error) {
+      if (error) {
+        // lastResult 已带错误信息；兜底用 FilePond 的错误体
+        const message =
+          (this.lastResult && this.lastResult.message) || error.body || '上传出现异常，请重试！'
+        this.$emit('video', { status: 500, message })
+        return
+      }
+      this.$emit('video', this.lastResult || { status: 500, message: '上传结果丢失，请重试' })
     },
     handleFileAdded(error, file) {
       if (!error) {

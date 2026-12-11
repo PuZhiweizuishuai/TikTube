@@ -7,6 +7,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.nio.file.Path;
+
 /**
  * 对象存储策略（MinIO / S3 / R2，WebConfig.FILE_SAVE_LOCATION != 0）
  */
@@ -34,6 +36,21 @@ public class OssFileStorageStrategy implements FileStorageStrategy {
             log.error("文件上传到对象存储失败: {}", file.getOriginalFilename());
         }
         return url;
+    }
+
+    /**
+     * 分片合并产物是一份完整的本地文件，一次性 putObject 上去，
+     * 复用 {@code FileRepositoryInOSS.uploadLocalFile}（内部按文件探测 Content-Type）。
+     */
+    @Override
+    public String storeLocalFile(Path source, String path, String filename) {
+        String objectName = path + "/" + filename;
+        String uploaded = fileRepositoryInOSS.uploadLocalFile(source.toString(), objectName, saveLocation());
+        if (uploaded == null) {
+            log.error("合并文件上传到对象存储失败: {}", objectName);
+            return null;
+        }
+        return objectName;
     }
 
     @Override

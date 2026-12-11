@@ -25,6 +25,23 @@ public interface FileRepository {
      * */
     List<FileTableEntity> videoAndPhotoSave(MultipartFile[] files, Integer type, Long userId) throws FileNotFoundException;
 
+    /**
+     * 分片上传合并产物入库：解析视频信息 → 落存储 → 写文件表。
+     *
+     * <p>与 {@link #videoAndPhotoSave} 的区别是数据源已经是一份完整的本地文件，
+     * 因此用 {@code FFmpegUtils.getVideoInfo(File)} 解析（可 seek），
+     * 落存储走 {@code storeLocalFile}（本地直接 move，不再复制一遍）。
+     *
+     * @param mergedFile 合并完成的本地文件
+     * @param suffix     已通过白名单校验的后缀（大写，含点）
+     * @param originalName 上传时的原始文件名
+     * @param userId     上传人
+     * @param fileHash   文件 SHA-256（可为 null）
+     * @return 成功返回已落库的文件实体，失败返回 null（源文件会被保留，便于重试）
+     */
+    FileTableEntity videoFileSaveFromLocal(Path mergedFile, String suffix, String originalName,
+                                           Long userId, String fileHash);
+
 
     /**
      * 加载文件

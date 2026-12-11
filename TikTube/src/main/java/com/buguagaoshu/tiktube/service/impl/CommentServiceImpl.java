@@ -2,13 +2,16 @@ package com.buguagaoshu.tiktube.service.impl;
 
 import com.buguagaoshu.tiktube.cache.CountRecorder;
 import com.buguagaoshu.tiktube.cache.WebConfigCache;
+import com.buguagaoshu.tiktube.config.WebConstant;
 import com.buguagaoshu.tiktube.entity.ArticleEntity;
+import io.jsonwebtoken.Claims;
 import com.buguagaoshu.tiktube.entity.UserEntity;
 import com.buguagaoshu.tiktube.enums.*;
 import com.buguagaoshu.tiktube.model.CustomPage;
 import com.buguagaoshu.tiktube.pipe.AiExaminePipe;
 import com.buguagaoshu.tiktube.service.ArticleService;
 import com.buguagaoshu.tiktube.service.NotificationService;
+import com.buguagaoshu.tiktube.service.PollService;
 import com.buguagaoshu.tiktube.service.UserService;
 import com.buguagaoshu.tiktube.utils.*;
 import com.buguagaoshu.tiktube.vo.CommentVo;
@@ -19,9 +22,12 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -60,6 +66,15 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
      */
     private final LikeTableDao likeTableDao;
 
+    /** 评论上的投票（填充与发起）；用 Service 而不是 DAO 是为了复用投票视图组装逻辑 */
+    private final PollService pollService;
+
+    /** @提及：@用户名（用户名长度后端校验 3~50，这里收 2~30 个中英文/数字/下划线/短横线） */
+    private static final Pattern MENTION_PATTERN =
+            Pattern.compile("@([A-Za-z0-9_\\u4e00-\\u9fa5-]{2,30})");
+    /** 一条评论最多通知 5 个人，避免刷屏与批量骚扰 */
+    private static final int MAX_MENTIONS_PER_COMMENT = 5;
+
     @Autowired
     public CommentServiceImpl(ArticleService articleService,
                               UserService userService,
@@ -67,7 +82,8 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
                               WebConfigCache webConfigCache,
                               CountRecorder countRecorder,
                               IpUtil ipUtil, AiExaminePipe aiExaminePipe,
-                              LikeTableDao likeTableDao) {
+                              LikeTableDao likeTableDao,
+                              PollService pollService) {
         this.articleService = articleService;
         this.userService = userService;
         this.notificationService = notificationService;
@@ -76,6 +92,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
         this.ipUtil = ipUtil;
         this.aiExaminePipe = aiExaminePipe;
         this.likeTableDao = likeTableDao;
+        this.pollService = pollService;
     }
 
 
@@ -179,6 +196,8 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
             this.save(commentEntity);
             countRecorder.recordArticleComment(articleEntity.getId(), 1L);
             send(commentEntity, fatherComment, articleEntity);
+            // @提及通知：与回复通知一起，只在评论真正可见时发出
+            notifyMentions(commentEntity, articleEntity);
             return commentEntity;
         }
     }
@@ -218,6 +237,81 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
     }
 
     @Override
+    @Transactional(rollbackFor = Exception.class)
+    public Integer toggleCommentTop(long id, HttpServletRequest request) {
+        // /api/comment/** 对游客放行，这里必须用 null 安全版本（getUserId 对游客会抛异常）
+        Long userId = JwtUtil.getUserIdOrNull(request);
+        if (userId == null) {
+            return null;
+        }
+        CommentEntity comment = this.getById(id);
+        if (comment == null || comment.getType() == null || comment.getType() != CommentType.FIRST_COMMENT) {
+            // 只有一级评论可以置顶
+            return null;
+        }
+        ArticleEntity article = articleService.getById(comment.getArticleId());
+        if (article == null) {
+            return null;
+        }
+        boolean admin = false;
+        Claims claims = JwtUtil.getUser(request);
+        if (claims != null) {
+            admin = RoleTypeEnum.ADMIN.getRole()
+                    .equals(claims.get(WebConstant.ROLE_KEY, String.class));
+        }
+        // 只有稿件作者或管理员可以置顶
+        if (!admin && (article.getUserId() == null || !article.getUserId().equals(userId))) {
+            return null;
+        }
+        int next = comment.getIsTop() != null && comment.getIsTop() == 1 ? 0 : 1;
+        CommentEntity update = new CommentEntity();
+        update.setId(id);
+        update.setIsTop(next);
+        update.setUpdateTime(System.currentTimeMillis());
+        this.updateById(update);
+        return next;
+    }
+
+    @Override
+    public void notifyMentions(CommentEntity commentEntity, ArticleEntity articleEntity) {
+        String text = commentEntity.getComment();
+        if (text == null || text.isEmpty() || text.indexOf('@') < 0) {
+            return;
+        }
+        Matcher matcher = MENTION_PATTERN.matcher(text);
+        Set<String> names = new LinkedHashSet<>();
+        while (matcher.find() && names.size() < MAX_MENTIONS_PER_COMMENT) {
+            names.add(matcher.group(1));
+        }
+        if (names.isEmpty()) {
+            return;
+        }
+        for (String name : names) {
+            UserEntity mentioned = userService.getOne(
+                    new QueryWrapper<UserEntity>().eq("username", name));
+            if (mentioned == null || mentioned.getId() == null) {
+                continue;
+            }
+            // 自己 @ 自己不用通知
+            if (commentEntity.getUserId() != null && mentioned.getId().equals(commentEntity.getUserId())) {
+                continue;
+            }
+            notificationService.sendNotification(
+                    commentEntity.getUserId(),
+                    mentioned.getId(),
+                    articleEntity.getId(),
+                    articleEntity.getId(),
+                    commentEntity.getId(),
+                    "有人在评论中提到了你",
+                    "",
+                    "《" + articleEntity.getTitle() + "》的评论：" +
+                            MyStringUtils.extractString(commentEntity.getComment(), 100),
+                    NotificationType.MENTION
+            );
+        }
+    }
+
+    @Override
     public PageUtils commentList(Map<String, Object> params, long articleId, long fatherId, int type, Integer sort, Long userId) {
         QueryWrapper<CommentEntity> wrapper = new QueryWrapper<>();
         wrapper.eq("article_id", articleId);
@@ -226,6 +320,9 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
         if (type == CommentType.SECOND_COMMENT) {
             wrapper.eq("comment_id", fatherId);
         }
+        // 置顶评论永远排最前：必须放在其它排序条件「之前」——MyBatis-Plus 的 orderBy 按调用顺序拼接，
+        // 放后面会变成「先按时间/热度排，再按置顶排」，置顶就失效了
+        wrapper.orderByDesc("is_top");
         if (sort != null) {
             if (sort == SortType.TIME_DESC) {
                 wrapper.orderByDesc("create_time");
@@ -269,6 +366,9 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
             commentWithUserVoList.add(commentWithUserVo);
 
         }
+
+        // 一级评论上可能挂着投票，批量补齐（一次查库，不做循环单查）
+        pollService.fillPolls(commentWithUserVoList, userId);
 
         return new PageUtils(commentWithUserVoList, page.getTotal(), page.getSize(), page.getCurrent());
     }

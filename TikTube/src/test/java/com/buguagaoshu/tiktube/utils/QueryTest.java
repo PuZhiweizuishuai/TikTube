@@ -43,4 +43,31 @@ class QueryTest {
         assertEquals("create_time", orders.get(0).getColumn());
         assertFalse(orders.get(0).isAsc());
     }
+
+    @Test
+    void integerAndLongPagingParamsAreAccepted() {
+        // 历史 bug：内部调用方 put("limit", Integer) 被 (String) 强转抛 ClassCastException
+        // 后静默吞掉，limit 退回默认 10（弹幕列表曾永远只拿到 10 条）
+        Map<String, Object> intParams = new HashMap<>();
+        intParams.put(Constant.PAGE, 2);
+        intParams.put(Constant.LIMIT, 30);
+        IPage<Object> page = new Query<>().getPage(intParams);
+        assertEquals(2, page.getCurrent());
+        assertEquals(30, page.getSize());
+
+        Map<String, Object> longParams = new HashMap<>();
+        longParams.put(Constant.PAGE, 3L);
+        longParams.put(Constant.LIMIT, 20L);
+        IPage<Object> longPage = new Query<>().getPage(longParams);
+        assertEquals(3, longPage.getCurrent());
+        assertEquals(20, longPage.getSize());
+
+        // 非法值不抛异常，回退默认值
+        Map<String, Object> badParams = new HashMap<>();
+        badParams.put(Constant.PAGE, "abc");
+        badParams.put(Constant.LIMIT, new Object());
+        IPage<Object> badPage = new Query<>().getPage(badParams);
+        assertEquals(1, badPage.getCurrent());
+        assertEquals(10, badPage.getSize());
+    }
 }

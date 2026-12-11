@@ -45,6 +45,22 @@ public class CommentController {
         return ResponseDetails.ok(ReturnCodeEnum.COUNT_LIMIT);
     }
 
+    /**
+     * 置顶 / 取消置顶一级评论
+     *
+     * <p>仅稿件作者或管理员可以操作（服务层二次校验，不依赖前端隐藏按钮）。
+     * 游客可访问 /api/comment/**，所以服务层对未登录用户返回 null 而不是抛异常。
+     */
+    @PostMapping("/api/comment/top")
+    public ResponseDetails toggleTop(@RequestBody CommentEntity commentEntity,
+                                     HttpServletRequest request) {
+        Integer status = commentService.toggleCommentTop(commentEntity.getId(), request);
+        if (status == null) {
+            return ResponseDetails.ok(ReturnCodeEnum.NO_POWER.getCode(), "没有置顶权限或评论不存在");
+        }
+        return ResponseDetails.ok().put("data", status);
+    }
+
 
     @GetMapping("/api/comment/list")
     public ResponseDetails commentList(@RequestParam Map<String, Object> params,

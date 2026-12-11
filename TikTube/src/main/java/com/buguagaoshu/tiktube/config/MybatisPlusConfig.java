@@ -27,7 +27,10 @@ public class MybatisPlusConfig {
     @Bean
     public MybatisPlusInterceptor mybatisPlusInterceptor() {
         PaginationInnerInterceptor paginationInnerInterceptor = new PaginationInnerInterceptor();
-        paginationInnerInterceptor.setMaxLimit(50L);
+        // 1000 = 弹幕列表接口一次拉全量的上限（DanmakuController 固定传 1000）。
+        // 用户侧分页另有 Query.getPage 按 WebConfigCache.listMaxCount（默认 50）钳制，
+        // 这里只是最后防线，防的是「内部接口的合理大 limit 被误伤」。
+        paginationInnerInterceptor.setMaxLimit(1000L);
         paginationInnerInterceptor.setOverflow(true);
         MybatisPlusInterceptor mybatisPlusInterceptor = new MybatisPlusInterceptor();
         mybatisPlusInterceptor.addInnerInterceptor(paginationInnerInterceptor);

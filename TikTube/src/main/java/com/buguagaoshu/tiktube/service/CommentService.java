@@ -60,5 +60,22 @@ public interface CommentService extends IService<CommentEntity> {
     void send(CommentEntity commentEntity,
               CommentEntity fatherComment,
               ArticleEntity articleEntity);
+
+    /**
+     * 置顶/取消置顶一级评论（仅稿件作者或管理员可操作）
+     *
+     * @param id      评论 ID
+     * @param request 用于取当前用户与角色
+     * @return 置顶后的状态；无权限或参数非法返回 null
+     */
+    Integer toggleCommentTop(long id, HttpServletRequest request);
+
+    /**
+     * 解析评论正文里的 {@code @用户名} 并给被提及的用户发通知
+     *
+     * @param commentEntity 已落库的评论
+     * @param articleEntity 所属稿件
+     */
+    void notifyMentions(CommentEntity commentEntity, ArticleEntity articleEntity);
 }
 

@@ -360,13 +360,13 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
         }
 
         ArticleEntity article = articleEntityFactory.create(videoArticleDto, userId, files.image().getFileUrl());
-        applyVideoFields(article, files.video());
+        applyVideoFields(article, files.videos());
         applyRequestTrace(article, request);
         this.save(article);
 
         userService.updateLastPublishTime(System.currentTimeMillis(), userId);
         // 新稿件还没有关联文件，同一事务里把封面与视频挂上去
-        applyFileAssociation(article.getId(), files.image(), files.video(), List.of());
+        applyFileAssociation(article.getId(), files.image(), files.videos(), List.of());
         return ReturnCodeEnum.SUCCESS;
     }
 
@@ -400,61 +400,94 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
         }
 
         articleEntityFactory.applyUpdate(article, videoArticleDto, files.image().getFileUrl());
-        applyVideoFields(article, files.video());
+        applyVideoFields(article, files.videos());
         applyRequestTrace(article, request);
         this.updateById(article);
 
-        applyFileAssociation(articleId, files.image(), files.video(), fileTableService.findArticle(articleId));
+        applyFileAssociation(articleId, files.image(), files.videos(), fileTableService.findArticle(articleId));
         return ReturnCodeEnum.SUCCESS;
     }
 
     /**
-     * 投稿表单里指定的封面与视频文件，校验不通过时 image / video 为 null
+     * 投稿表单里指定的封面与视频文件，校验不通过时 image / videos 为 null
+     *
+     * @param videos 多 P 视频列表（P 序 = 列表顺序），至少一个
      */
-    private record FileCheck(ReturnCodeEnum code, FileTableEntity image, FileTableEntity video) {
+    private record FileCheck(ReturnCodeEnum code, FileTableEntity image, List<FileTableEntity> videos) {
         boolean ok() {
             return code == ReturnCodeEnum.SUCCESS;
         }
     }
 
     /**
-     * 校验并取回投稿使用的封面与视频文件
+     * 校验并取回投稿使用的封面与视频文件（支持多 P）
      *
      * @param ownerId          文件必须是他上传的
      * @param currentArticleId 更新场景下当前稿件 ID，本稿件已占用的文件可以继续用；新增场景传 null
      */
     private FileCheck checkUploadFiles(VideoArticleDto dto, long ownerId, Long currentArticleId) {
         Long imageId = dto.getImageId();
-        Long videoId = dto.getVideo() == null ? null : dto.getVideo().getId();
-        if (imageId == null || videoId == null || imageId.equals(videoId)) {
+        // 多 P：videos 优先；为空时回退到单 P 的 video 字段（兼容旧前端）
+        List<Long> videoIds = new ArrayList<>();
+        if (dto.getVideos() != null && !dto.getVideos().isEmpty()) {
+            for (FileTableEntity item : dto.getVideos()) {
+                if (item != null && item.getId() != null) {
+                    videoIds.add(item.getId());
+                }
+            }
+        } else if (dto.getVideo() != null && dto.getVideo().getId() != null) {
+            videoIds.add(dto.getVideo().getId());
+        }
+        if (imageId == null || videoIds.isEmpty()) {
+            return new FileCheck(ReturnCodeEnum.DATA_VALID_EXCEPTION, null, null);
+        }
+        // 同一文件不能既是封面又当视频，P 之间也不能重复引用同一个文件
+        Set<Long> uniqueVideoIds = new LinkedHashSet<>(videoIds);
+        if (uniqueVideoIds.size() != videoIds.size() || uniqueVideoIds.contains(imageId)) {
             return new FileCheck(ReturnCodeEnum.DATA_VALID_EXCEPTION, null, null);
         }
 
-        // 一次批量查询取回两个文件，只保留自己上传的
-        Map<Long, FileTableEntity> owned = new HashMap<>(4);
-        for (FileTableEntity file : fileTableService.listByIds(List.of(imageId, videoId))) {
+        // 一次批量查询取回封面 + 全部视频，只保留自己上传的
+        List<Long> allIds = new ArrayList<>(videoIds);
+        allIds.add(imageId);
+        Map<Long, FileTableEntity> owned = new HashMap<>(allIds.size() + 1);
+        for (FileTableEntity file : fileTableService.listByIds(allIds)) {
             if (file.getUploadUserId() != null && file.getUploadUserId() == ownerId) {
                 owned.put(file.getId(), file);
             }
         }
         FileTableEntity image = owned.get(imageId);
-        FileTableEntity video = owned.get(videoId);
-        if (image == null || video == null) {
-            log.warn("用户 {} 投稿时引用了不属于自己的文件：imageId={}, videoId={}", ownerId, imageId, videoId);
+        if (image == null) {
+            log.warn("用户 {} 投稿时引用了不属于自己的文件：imageId={}", ownerId, imageId);
             return new FileCheck(ReturnCodeEnum.NO_POWER, null, null);
         }
         // 不能只信前端说「这个是封面、这个是视频」，文件类型必须对得上
         if (!isCoverFile(image)) {
             return new FileCheck(ReturnCodeEnum.IMAGE_NO_POWER, null, null);
         }
-        if (!isVideoFile(video)) {
-            return new FileCheck(ReturnCodeEnum.VIDEO_NO_POWER, null, null);
+        if (!isAttachable(image, currentArticleId)) {
+            log.warn("用户 {} 投稿时引用了已被占用的封面：imageId={}", ownerId, imageId);
+            return new FileCheck(ReturnCodeEnum.IMAGE_NO_POWER, null, null);
         }
-        if (!isAttachable(image, currentArticleId) || !isAttachable(video, currentArticleId)) {
-            log.warn("用户 {} 投稿时引用了已被占用的文件：imageId={}, videoId={}", ownerId, imageId, videoId);
-            return new FileCheck(ReturnCodeEnum.VIDEO_NO_POWER, null, null);
+
+        // P 序 = 前端 videos 列表顺序
+        List<FileTableEntity> videos = new ArrayList<>(videoIds.size());
+        for (Long videoId : videoIds) {
+            FileTableEntity video = owned.get(videoId);
+            if (video == null) {
+                log.warn("用户 {} 投稿时引用了不属于自己的文件：videoId={}", ownerId, videoId);
+                return new FileCheck(ReturnCodeEnum.NO_POWER, null, null);
+            }
+            if (!isVideoFile(video)) {
+                return new FileCheck(ReturnCodeEnum.VIDEO_NO_POWER, null, null);
+            }
+            if (!isAttachable(video, currentArticleId)) {
+                log.warn("用户 {} 投稿时引用了已被占用的文件：videoId={}", ownerId, videoId);
+                return new FileCheck(ReturnCodeEnum.VIDEO_NO_POWER, null, null);
+            }
+            videos.add(video);
         }
-        return new FileCheck(ReturnCodeEnum.SUCCESS, image, video);
+        return new FileCheck(ReturnCodeEnum.SUCCESS, image, videos);
     }
 
     private boolean isKnownCategory(Integer category) {
@@ -483,11 +516,25 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
         return currentArticleId != null && Objects.equals(file.getArticleId(), currentArticleId);
     }
 
-    private static void applyVideoFields(ArticleEntity article, FileTableEntity videoFile) {
+    /**
+     * 视频元信息取第一个视频（清晰度展示用），时长为各 P 之和；
+     * video_count 记录分 P 数量，前端分 P 列表与「共 N P」展示依赖它
+     */
+    private static void applyVideoFields(ArticleEntity article, List<FileTableEntity> videoFiles) {
         article.setType(FileTypeEnum.VIDEO.getCode());
-        article.setDuration(videoFile.getDuration());
-        article.setPixelsNumber(videoFile.getPixelsNumber());
-        article.setFrameRate(videoFile.getFrameRate());
+        article.setVideoCount(videoFiles.size());
+        double totalDuration = 0;
+        boolean hasDuration = false;
+        for (FileTableEntity videoFile : videoFiles) {
+            if (videoFile.getDuration() != null) {
+                totalDuration += videoFile.getDuration();
+                hasDuration = true;
+            }
+        }
+        article.setDuration(hasDuration ? totalDuration : null);
+        FileTableEntity first = videoFiles.get(0);
+        article.setPixelsNumber(first.getPixelsNumber());
+        article.setFrameRate(first.getFrameRate());
     }
 
     /** 记录本次操作的来源 IP / UA / 归属地 */
@@ -499,16 +546,18 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
     }
 
     /**
-     * 把文件关联调整成本次投稿后的样子：新封面与新视频置为已用并绑定到稿件，
+     * 把文件关联调整成本次投稿后的样子：新封面与新视频置为已用并绑定到稿件（视频按列表顺序写入 sort = P 序），
      * 其余原本挂在稿件上的文件释放回未使用，交给清理任务回收。
      *
      * @param currentFiles 稿件当前已使用的文件，{@link FileTableService#findArticle} 只返回 status = USED 的行
      */
-    private void applyFileAssociation(Long articleId, FileTableEntity imageFile, FileTableEntity videoFile,
+    private void applyFileAssociation(Long articleId, FileTableEntity imageFile, List<FileTableEntity> videoFiles,
                                       List<FileTableEntity> currentFiles) {
         Map<Long, FileTableEntity> updates = new LinkedHashMap<>();
-        markUsed(updates, imageFile, articleId);
-        markUsed(updates, videoFile, articleId);
+        markUsed(updates, imageFile, articleId, 0);
+        for (int i = 0; i < videoFiles.size(); i++) {
+            markUsed(updates, videoFiles.get(i), articleId, i);
+        }
 
         for (FileTableEntity file : currentFiles) {
             if (updates.containsKey(file.getId())) {
@@ -524,9 +573,10 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
         }
     }
 
-    private static void markUsed(Map<Long, FileTableEntity> updates, FileTableEntity file, Long articleId) {
+    private static void markUsed(Map<Long, FileTableEntity> updates, FileTableEntity file, Long articleId, int sort) {
         file.setArticleId(articleId);
         file.setStatus(FileStatusEnum.USED.getCode());
+        file.setSort(sort);
         updates.put(file.getId(), file);
     }
 
