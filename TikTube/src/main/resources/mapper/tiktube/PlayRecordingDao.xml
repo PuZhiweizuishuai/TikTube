@@ -17,9 +17,12 @@
     </resultMap>
 
     <!--
-        批量写入播放记录，唯一索引 uk_play_user_article_video 命中时改为更新：
-        create_time 保持首次播放时间，video_time 只在本次上报带进度时才覆盖
-        （字节流鉴权路径上报的进度为空，不能把已记录的续播位置擦掉）
+        批量写入播放记录，唯一索引 uk_play_user_article（用户 x 稿件）命中时改为更新：
+        - create_time 保持首次播放时间；
+        - 带进度的上报（播放器的续播上报）同时推进最后观看的分 P 与进度；
+        - 不带进度的上报（字节流鉴权路径）只刷新观看时间与设备信息，
+          分 P 与进度保持原值，避免只是打开稿件就把上次看到的分 P 换掉、进度清零。
+        SET 子句按书写顺序执行，video_time 必须写在 video_id 之前才能拿到旧的分 P 做判断。
     -->
     <insert id="batchUpsert">
         INSERT INTO play_recording
@@ -31,8 +34,9 @@
         </foreach>
         ON DUPLICATE KEY UPDATE
             update_time = VALUES(update_time),
+            ua          = VALUES(ua),
             video_time  = IFNULL(VALUES(video_time), video_time),
-            ua          = VALUES(ua)
+            video_id    = IF(VALUES(video_time) IS NULL, video_id, VALUES(video_id))
     </insert>
 
 </mapper>

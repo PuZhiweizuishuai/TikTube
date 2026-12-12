@@ -58,6 +58,11 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
      */
     private static final int MAX_SEARCH_LENGTH = 100;
 
+    /**
+     * 分 P 自定义标题长度上限，与前端输入框限制保持一致
+     */
+    private static final int PART_TITLE_MAX_LENGTH = 100;
+
     private final CategoryCache categoryCache;
     private final FileTableService fileTableService;
     private final UserService userService;
@@ -422,21 +427,36 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
     /**
      * 校验并取回投稿使用的封面与视频文件（支持多 P）
      *
+     * <p>videos 每项只认 id（文件必须属于投稿人）与 title（分 P 自定义标题，可为空）
+     *
      * @param ownerId          文件必须是他上传的
      * @param currentArticleId 更新场景下当前稿件 ID，本稿件已占用的文件可以继续用；新增场景传 null
      */
     private FileCheck checkUploadFiles(VideoArticleDto dto, long ownerId, Long currentArticleId) {
         Long imageId = dto.getImageId();
         // 多 P：videos 优先；为空时回退到单 P 的 video 字段（兼容旧前端）
-        List<Long> videoIds = new ArrayList<>();
+        List<FileTableEntity> requestedVideos = new ArrayList<>();
         if (dto.getVideos() != null && !dto.getVideos().isEmpty()) {
-            for (FileTableEntity item : dto.getVideos()) {
-                if (item != null && item.getId() != null) {
-                    videoIds.add(item.getId());
-                }
+            requestedVideos.addAll(dto.getVideos());
+        } else if (dto.getVideo() != null) {
+            requestedVideos.add(dto.getVideo());
+        }
+        // 分 P 自定义标题：请求显式带了 title 才覆盖（空串表示清空，回退展示原始文件名），
+        // 不带该字段的旧前端不会把已保存的标题冲掉
+        Map<Long, String> partTitles = new HashMap<>(requestedVideos.size() + 1);
+        List<Long> videoIds = new ArrayList<>(requestedVideos.size());
+        for (FileTableEntity item : requestedVideos) {
+            if (item == null || item.getId() == null) {
+                continue;
             }
-        } else if (dto.getVideo() != null && dto.getVideo().getId() != null) {
-            videoIds.add(dto.getVideo().getId());
+            if (item.getTitle() != null) {
+                String title = item.getTitle().trim();
+                if (title.length() > PART_TITLE_MAX_LENGTH) {
+                    return new FileCheck(ReturnCodeEnum.DATA_VALID_EXCEPTION, null, null);
+                }
+                partTitles.put(item.getId(), title);
+            }
+            videoIds.add(item.getId());
         }
         if (imageId == null || videoIds.isEmpty()) {
             return new FileCheck(ReturnCodeEnum.DATA_VALID_EXCEPTION, null, null);
@@ -484,6 +504,10 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
             if (!isAttachable(video, currentArticleId)) {
                 log.warn("用户 {} 投稿时引用了已被占用的文件：videoId={}", ownerId, videoId);
                 return new FileCheck(ReturnCodeEnum.VIDEO_NO_POWER, null, null);
+            }
+            // 标题是稿件级的展示信息，随本次投稿覆盖；未传则保留库里已有的值
+            if (partTitles.containsKey(videoId)) {
+                video.setTitle(partTitles.get(videoId));
             }
             videos.add(video);
         }

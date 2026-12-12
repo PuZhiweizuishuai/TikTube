@@ -60,7 +60,9 @@ export default {
   },
   methods: {
     partTitle(part, index) {
-      // 上传时的原始文件名去掉后缀当分 P 标题；拿不到就用 P 序号
+      // 优先展示投稿人自定义的分 P 标题；没填就用原始文件名去后缀，再退回 P 序号
+      const custom = (part.title || '').trim()
+      if (custom) return custom
       const name = part.fileOriginalName || ''
       const dot = name.lastIndexOf('.')
       return dot > 0 ? name.substring(0, dot) : name || `分 P ${index + 1}`

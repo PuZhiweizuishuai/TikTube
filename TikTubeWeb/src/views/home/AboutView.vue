@@ -175,7 +175,7 @@
         <a href="https://www.buguagaoshu.com" target="_blank"><strong>不挂高数</strong> </a> ©2020 -
         {{ new Date().getFullYear() }}
       </p>
-      <p>version: 1.4.0 2026-10-12</p>
+      <p>version: 1.5.0 2026-12-11</p>
     </div>
   </v-container>
 </template>

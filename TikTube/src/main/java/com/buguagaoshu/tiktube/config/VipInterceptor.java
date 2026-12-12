@@ -88,30 +88,42 @@ public class VipInterceptor implements HandlerInterceptor {
     }
 
     /**
+     * 带路径变量、必须额外注册 {@code path + "/**"} 才能命中拦截器的投稿接口
+     *
+     * <p><b>不要给所有路径都加通配。</b>{@code /api/article/video/{id}}（GET 视频详情）、
+     * {@code /api/article/text/{id}}（GET 文章详情）、{@code /api/article/text/password}
+     * （POST 密码阅读）都是公开接口，登录拦截器已把 {@code /api/article/**} 排除在外，
+     * 投稿拦截器再补一层 {@code /**} 就会连游客浏览一起挡掉。
+     * 只有确实带路径变量的投稿接口才需要登记到这里。
+     */
+    private static final List<String> PREFIX_PATHS = List.of("/api/upload/video/status");
+
+    /**
      * 拦截器需要注册的全部接口
      *
-     * <p>除了精确路径，还要注册 {@code path + "/**"}：{@code match} 允许前缀兜底，
-     * 而 Spring 的 {@code addPathPatterns} 不做前缀匹配，
+     * <p>精确路径之外，只给 {@link #PREFIX_PATHS} 补 {@code path + "/**"}：
+     * {@code match} 允许前缀兜底，而 Spring 的 {@code addPathPatterns} 不做前缀匹配，
      * {@code /api/upload/video/status/{uploadId}} 这类带路径变量的接口必须靠 {@code /**} 才能命中拦截器。
      */
     public static String[] postApiPaths() {
         List<String> patterns = new ArrayList<>();
         for (PostApi postApi : PostApi.values()) {
-            for (String path : postApi.paths) {
-                patterns.add(path);
-                patterns.add(path + "/**");
-            }
+            patterns.addAll(postApi.paths);
+        }
+        for (String path : PREFIX_PATHS) {
+            patterns.add(path + "/**");
         }
         return patterns.toArray(new String[0]);
     }
 
     /**
-     * 接口归属哪个投稿开关
+     * 接口归属哪个投稿开关，不属于任何投稿接口时返回 {@code null}
      *
      * <p>先按精确路径查一遍，全部落空才做前缀兜底。
      * 顺序不能反过来：{@code /api/article/video/update}（MANAGE）是
      * {@code /api/article/video}（VIDEO）的子路径，先做前缀会把它误判成 VIDEO，
      * 导致「改稿」跟着「发视频」的开关走。
+     * 前缀兜底同样只对 {@link #PREFIX_PATHS} 生效，避免公开读接口被误判成投稿接口。
      */
     private static PostApi match(String servletPath) {
         for (PostApi postApi : PostApi.values()) {
@@ -119,10 +131,12 @@ public class VipInterceptor implements HandlerInterceptor {
                 return postApi;
             }
         }
-        for (PostApi postApi : PostApi.values()) {
-            for (String path : postApi.paths) {
-                if (servletPath.startsWith(path + "/")) {
-                    return postApi;
+        for (String path : PREFIX_PATHS) {
+            if (servletPath.startsWith(path + "/")) {
+                for (PostApi postApi : PostApi.values()) {
+                    if (postApi.paths.contains(path)) {
+                        return postApi;
+                    }
                 }
             }
         }
@@ -141,8 +155,14 @@ public class VipInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
-        Claims claims = JwtUtil.getUser(request);
         String servletPath = request.getServletPath();
+        // 先判断是不是投稿接口：非投稿接口的登录要求由 LoginInterceptor 负责，
+        // 本拦截器只管「投稿开关」，不能越权把 /api/article/** 下允许匿名浏览的接口挡掉
+        PostApi postApi = match(servletPath);
+        if (postApi == null) {
+            return true;
+        }
+        Claims claims = JwtUtil.getUser(request);
         if (claims == null) {
             log.warn("访问 ip 为 {} 未登录访问 {} 接口被拦截", ipUtil.getIpAddr(request), servletPath);
             unauthorized(response);
@@ -152,9 +172,9 @@ public class VipInterceptor implements HandlerInterceptor {
         if (RoleTypeEnum.VIP.getRole().equals(role) || RoleTypeEnum.ADMIN.getRole().equals(role)) {
             return true;
         }
-        PostApi postApi = match(servletPath);
         WebConfigData webConfigData = webConfigCache.getWebConfigData();
-        if (postApi == null || (webConfigData != null && postApi.openTo(webConfigData))) {
+        // 配置尚未加载时不误伤已登录用户，保持原来的放行口径
+        if (webConfigData == null || postApi.openTo(webConfigData)) {
             return true;
         }
         log.warn("用户id为 {} 的用户访问 {} 接口被拦截，访问 ip 为 {}", claims.getId(), servletPath, ipUtil.getIpAddr(request));

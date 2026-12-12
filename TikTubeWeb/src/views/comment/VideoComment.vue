@@ -136,11 +136,14 @@ export default {
       sort: 1,
     })
     comments.setTotal(props.count)
-    // 稿件作者或管理员才显示置顶入口（真正的权限校验在后端）
+    // 稿件作者或管理员才显示置顶入口（真正的权限校验在后端）。
+    // 后端 Long / 路由参数可能是字符串，这里统一转数字，否则严格 === 会让按钮永远不显示。
     const canPin = computed(
       () =>
         userStore.isAdmin ||
-        (!!userStore.userData?.id && userStore.userData.id === props.authorId)
+        (!!userStore.userData?.id &&
+          Number(props.authorId) > 0 &&
+          Number(userStore.userData.id) === Number(props.authorId))
     )
     return { comments, toast, showMessage, canPin }
   },

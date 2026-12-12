@@ -1,50 +1,117 @@
 <template>
   <div class="upload-form">
-    <!-- 视频文件 -->
+    <!-- 视频文件（支持多 P） -->
     <UploadSectionCard
       class="mb-4"
       icon="mdi-movie-open-outline"
       title="视频文件"
-      hint="上传成功后会自动用文件名填充标题"
-      :done="!!article.video.id"
+      hint="可一次选择多个视频作为分 P，上传完成后可调整播放顺序；第一个分 P 为默认播放"
+      :done="uploadDone"
     >
       <template #actions>
-        <v-btn
-          v-if="!showUploadFlie"
+        <v-chip
+          v-if="parts.length"
           size="small"
           variant="tonal"
-          prepend-icon="mdi-repeat"
-          @click="changeVideo"
+          color="primary"
+          prepend-icon="mdi-format-list-numbered"
         >
-          更换视频
-        </v-btn>
+          共 {{ parts.length }} P
+        </v-chip>
       </template>
 
       <FilePondUpdate
-        v-if="showUploadFlie"
         ref="videoUploadTool"
         @video="videoUploadSuccess"
         @file-selected="fileAdd"
+        @progress="videoUploadProgress"
       />
 
-      <div v-else class="video-file d-flex align-center ga-3 pa-3 rounded-lg">
-        <v-avatar color="success" variant="tonal" size="40" rounded="lg">
-          <v-icon icon="mdi-video-box" size="22" />
-        </v-avatar>
-        <div class="flex-grow-1" style="min-width: 0">
-          <div class="text-body-2 font-weight-medium text-truncate">
-            {{ article.video.fileOriginalName || '视频文件' }}
+      <!-- 分 P 列表：上传中的先占位，完成后补齐时长/分辨率/大小 -->
+      <div v-if="parts.length" class="part-list mt-4">
+        <div v-for="(part, index) in parts" :key="part.key" class="part-item">
+          <v-avatar
+            :color="part.status === 'error' ? 'error' : part.status === 'done' ? 'primary' : 'surface-variant'"
+            variant="tonal"
+            size="34"
+            rounded="lg"
+          >
+            <span class="text-caption font-weight-bold">P{{ index + 1 }}</span>
+          </v-avatar>
+
+          <div class="part-item__body">
+            <!-- 分 P 标题：默认取文件名（去后缀），投稿人可自定义，播放列表按它展示 -->
+            <v-text-field
+              v-model="part.title"
+              class="part-item__title"
+              density="compact"
+              variant="outlined"
+              hide-details
+              :maxlength="100"
+              placeholder="分 P 标题，留空则展示文件名"
+              prepend-inner-icon="mdi-format-title"
+            />
+            <div class="part-item__file" :title="part.name">
+              <v-icon size="12" class="mr-1">mdi-file-video-outline</v-icon>{{ part.name || '视频文件' }}
+            </div>
+            <div class="part-item__meta">
+              <template v-if="part.status === 'uploading'">
+                <v-chip size="x-small" variant="tonal" color="primary" prepend-icon="mdi-cloud-upload-outline">
+                  上传中 {{ part.progress }}%
+                </v-chip>
+              </template>
+              <template v-else-if="part.status === 'error'">
+                <v-chip size="x-small" variant="tonal" color="error" prepend-icon="mdi-alert-circle-outline">
+                  上传失败，请删除后重新选择
+                </v-chip>
+              </template>
+              <template v-else>
+                <v-chip size="x-small" variant="tonal" prepend-icon="mdi-clock-outline">
+                  {{ (part.record.duration || 0).toFixed(1) }} 秒
+                </v-chip>
+                <v-chip size="x-small" variant="tonal" prepend-icon="mdi-resize">
+                  {{ part.record.width || 0 }}x{{ part.record.height || 0 }}
+                </v-chip>
+                <v-chip size="x-small" variant="tonal" prepend-icon="mdi-harddisk">
+                  {{ formatFileSize(part.record.size || 0) }}
+                </v-chip>
+              </template>
+            </div>
+            <v-progress-linear
+              v-if="part.status === 'uploading'"
+              class="mt-2"
+              :model-value="part.progress"
+              color="primary"
+              height="4"
+              rounded
+            />
           </div>
-          <div class="d-flex align-center flex-wrap ga-2 mt-2">
-            <v-chip size="x-small" variant="tonal" prepend-icon="mdi-clock-outline">
-              {{ (article.video.duration || 0).toFixed(1) }} 秒
-            </v-chip>
-            <v-chip size="x-small" variant="tonal" prepend-icon="mdi-resize">
-              {{ article.video.width || 0 }}x{{ article.video.height || 0 }}
-            </v-chip>
-            <v-chip size="x-small" variant="tonal" prepend-icon="mdi-harddisk">
-              {{ formatFileSize(article.video.size || 0) }}
-            </v-chip>
+
+          <div class="part-item__actions">
+            <v-btn
+              icon="mdi-arrow-up"
+              size="x-small"
+              variant="text"
+              title="上移"
+              :disabled="index === 0"
+              @click="movePart(index, -1)"
+            />
+            <v-btn
+              icon="mdi-arrow-down"
+              size="x-small"
+              variant="text"
+              title="下移"
+              :disabled="index === parts.length - 1"
+              @click="movePart(index, 1)"
+            />
+            <v-btn
+              icon="mdi-delete-outline"
+              size="x-small"
+              variant="text"
+              color="error"
+              title="移除该分 P"
+              @click="removePart(index)"
+            />
           </div>
         </div>
       </div>
@@ -211,9 +278,17 @@ export default {
         imgUrl: '',
         category: -1,
         tag: [],
+        // 保留 video 字段：后端提交 DTO 仍要求单个 video 非空，提交时用第一 P 填充
         video: {},
         imageId: '',
       },
+      /**
+       * 分 P 列表（顺序即 P 序）。每项：
+       * { key, fileId(FilePond 文件 id), file(本地 File，编辑态/草稿恢复时为 null),
+       *   name(原始文件名), title(自定义标题，留空则播放列表展示文件名),
+       *   status: 'uploading' | 'done' | 'error', progress, record(后端 file_table 记录) }
+       */
+      parts: [],
       categoryMap: {
         Set: function (key, value) {
           this[key] = value
@@ -234,15 +309,22 @@ export default {
       selectedSubCategory: null,
       nowCategory: {},
       isSubmitting: false,
-      videoFile: null,
       showThumbnailCapture: false,
       editCode: -1,
-      showUploadFlie: true,
       /** 草稿写入防抖计时器 */
       draftTimer: null,
     }
   },
   computed: {
+    /** 截取封面用的本地视频文件：优先用第一 P（草稿/编辑态恢复的记录没有本地文件） */
+    videoFile() {
+      const first = this.parts[0]
+      return first && first.file instanceof File ? first.file : null
+    },
+    /** 所有分 P 都已上传完成（没有上传中/失败的项） */
+    uploadDone() {
+      return this.parts.length > 0 && this.parts.every((part) => part.status === 'done' && part.record)
+    },
     basicDone() {
       return this.article.category !== -1 && !!(this.article.title || '').trim()
     },
@@ -250,17 +332,12 @@ export default {
       return this.article.tag.length > 0 && this.article.tag.length <= 6
     },
     isFormValid() {
-      return (
-        !!this.article.video.id &&
-        this.basicDone &&
-        this.tagDone &&
-        !!this.article.imgUrl
-      )
+      return this.uploadDone && this.basicDone && this.tagDone && !!this.article.imgUrl
     },
     /** 右侧「发布检查清单」的数据源 */
     checklist() {
       return [
-        { key: 'video', label: '上传视频', done: !!this.article.video.id },
+        { key: 'video', label: '上传视频', done: this.uploadDone },
         { key: 'cover', label: '上传封面', done: !!this.article.imgUrl },
         { key: 'category', label: '选择分区', done: this.article.category !== -1 },
         { key: 'title', label: '填写标题', done: !!(this.article.title || '').trim() },
@@ -282,6 +359,13 @@ export default {
     // 表单字段一变就防抖写草稿；已上传的视频/封面记录（id）也一起存，
     // 刷新后回填可继续投稿（文件本身在服务端，不依赖本地句柄）
     article: {
+      deep: true,
+      handler() {
+        this.scheduleDraftSave()
+      },
+    },
+    // 分 P 的上传结果、顺序变化也要进草稿
+    parts: {
       deep: true,
       handler() {
         this.scheduleDraftSave()
@@ -314,20 +398,32 @@ export default {
       this.article.category = typeof draft.category === 'number' ? draft.category : -1
       this.selectedMainCategory = draft.selectedMainCategory || null
       this.selectedSubCategory = draft.selectedSubCategory || null
-      // 视频记录是服务端的 file_table 行，能恢复则恢复；
-      // 没恢复到就保持「待上传」状态（本地文件句柄刷新后必然丢失）
-      if (draft.video && draft.video.id) {
-        this.article.video = draft.video
-        this.showUploadFlie = false
-      }
+      // 分 P 记录是服务端的 file_table 行，能恢复则恢复（顺序即 P 序）；
+      // 本地文件句柄刷新后必然丢失，只影响「从视频截取封面」
+      const savedParts = Array.isArray(draft.videos)
+        ? draft.videos
+        : draft.video && draft.video.id
+          ? [draft.video]
+          : []
+      this.parts = savedParts.filter((record) => record && record.id).map((record, index) => ({
+        key: `part-${record.id}`,
+        fileId: null,
+        file: null,
+        name: record.fileOriginalName || `P${index + 1}`,
+        title: this.partDefaultTitle(record),
+        status: 'done',
+        progress: 100,
+        record,
+      }))
+      this.syncArticleVideo()
       const savedAt = new Date(draft.updatedAt).toLocaleString()
       this.showSuccessMessage(
         `已恢复上次未提交的草稿（保存于 ${savedAt}）` +
-          (draft.video && draft.video.id ? '' : '；视频文件需要重新选择')
+          (this.parts.length ? '' : '；视频文件需要重新选择')
       )
     },
 
-    /** 把当前表单写进草稿（含已入库的视频记录，便于刷新后继续投稿） */
+    /** 把当前表单写进草稿（含已入库的分 P 记录，便于刷新后继续投稿） */
     persistDraft() {
       saveDraft('video', 'new', {
         title: this.article.title,
@@ -338,8 +434,45 @@ export default {
         category: this.article.category,
         selectedMainCategory: this.selectedMainCategory,
         selectedSubCategory: this.selectedSubCategory,
-        video: this.article.video && this.article.video.id ? this.article.video : null
+        videos: this.parts
+          .filter((part) => part.record && part.record.id)
+          .map((part) => this.draftPartRecord(part)),
       })
+    },
+
+    /** 草稿只留展示与提交需要的字段，避免把播放 key 之类的数据写进 localStorage */
+    draftPartRecord(part) {
+      return {
+        id: part.record.id,
+        type: part.record.type,
+        fileOriginalName: part.record.fileOriginalName,
+        title: (part.title || '').trim(),
+        duration: part.record.duration,
+        width: part.record.width,
+        height: part.record.height,
+        size: part.record.size,
+      }
+    },
+
+    /** 把第一 P 同步到 article.video（后端提交 DTO 仍要求该字段非空） */
+    syncArticleVideo() {
+      const first = this.parts[0]
+      this.article.video = first && first.record ? first.record : {}
+    },
+
+    /** 文件名去掉后缀当分 P 标题；已保存过自定义标题时优先用它 */
+    partDefaultTitle(record) {
+      if (record && typeof record.title === 'string' && record.title.trim()) {
+        return record.title.trim()
+      }
+      return this.baseName(record ? record.fileOriginalName : '')
+    },
+
+    /** 去掉扩展名：a.b.mp4 → a.b */
+    baseName(name) {
+      const text = (name || '').trim()
+      const dot = text.lastIndexOf('.')
+      return dot > 0 ? text.substring(0, dot) : text
     },
 
     /** 500ms 防抖写草稿 */
@@ -365,7 +498,6 @@ export default {
       this.httpGet(`/article/edit/${this.editCode}`, (json) => {
         if (json.data != null) {
           // 回显数据
-          this.showUploadFlie = false
           const editData = json.data
 
           // 基础信息回显
@@ -376,10 +508,20 @@ export default {
           this.article.imageId = editData.imageId
           this.article.tag = [...editData.tag]
 
-          // 处理视频数据
-          if (editData.video && editData.video.length > 0) {
-            this.article.video = editData.video[0]
-          }
+          // 处理视频数据：接口返回的是稿件关联的全部文件（含封面），
+          // 只取 type===0 的视频，后端已按 sort 排好序，顺序即 P 序
+          const records = (editData.video || []).filter((item) => item.type === 0)
+          this.parts = records.map((record, index) => ({
+            key: `part-${record.id}`,
+            fileId: null,
+            file: null,
+            name: record.fileOriginalName || `P${index + 1}`,
+            title: this.partDefaultTitle(record),
+            status: 'done',
+            progress: 100,
+            record,
+          }))
+          this.syncArticleVideo()
 
           // 处理分类数据
           if (editData.fatherCategory) {
@@ -406,26 +548,56 @@ export default {
         }
       })
     },
-    fileAdd(file) {
-      // 保存视频文件供缩略图截取使用
-      try {
-        // 检查是否是FilePond的File Item对象
-        if (file && file.file && file.file instanceof File) {
-          // FilePond返回的是一个Item，真正的文件在file属性中
-          this.videoFile = file.file
-        } else if (file instanceof File) {
-          // 直接是File对象
-          this.videoFile = file
-        }
-      } catch (error) {
-        console.error('处理文件时出错:', error)
+    /** 文件被选中：立刻占一个分 P 位，保证 P 序 = 选择顺序（上传是异步完成的） */
+    fileAdd(selected) {
+      if (!selected) return
+      if (this.parts.length >= 100) {
+        this.showErrorMessage('分 P 数量不能超过 100')
+        return
       }
+      const file = selected.file instanceof File ? selected.file : null
+      const name = selected.name || (file && file.name) || '视频文件'
+      this.parts.push({
+        key: `part-${selected.fileId ?? Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        fileId: selected.fileId ?? null,
+        file,
+        name,
+        // 默认用文件名（去后缀）当标题，投稿人可改成任意名字
+        title: this.baseName(name),
+        status: 'uploading',
+        progress: 0,
+        record: null,
+      })
+    },
+
+    videoUploadProgress({ fileId, loaded, total }) {
+      const part = this.parts.find((item) => item.fileId === fileId)
+      if (!part || !total) return
+      part.progress = Math.min(100, Math.round((loaded / total) * 100))
+    },
+
+    /** 移除一个分 P（上传中的同时取消掉 FilePond 任务） */
+    removePart(index) {
+      const [removed] = this.parts.splice(index, 1)
+      if (removed && removed.status === 'uploading' && this.$refs.videoUploadTool) {
+        this.$refs.videoUploadTool.cancelFile(removed.fileId)
+      }
+      this.syncArticleVideo()
+    },
+
+    /** 调整分 P 顺序：delta = -1 上移，1 下移 */
+    movePart(index, delta) {
+      const target = index + delta
+      if (target < 0 || target >= this.parts.length) return
+      const [part] = this.parts.splice(index, 1)
+      this.parts.splice(target, 0, part)
+      this.syncArticleVideo()
     },
 
     // 打开视频截图组件
     openThumbnailCapture() {
       if (!this.videoFile) {
-        this.showErrorMessage('请先上传视频文件')
+        this.showErrorMessage('请先选择本地视频文件后再截取封面')
         return
       }
 
@@ -447,16 +619,13 @@ export default {
       }
     },
 
-    // 重新选择视频文件
-    changeVideo() {
-      this.showUploadFlie = true
-      this.article.video = {}
-      this.videoFile = null
-    },
-
     publis() {
-      if (!this.article.video.id) {
+      if (!this.parts.length) {
         this.showErrorMessage('你还没有上传视频')
+        return
+      }
+      if (!this.uploadDone) {
+        this.showErrorMessage('还有分 P 正在上传或上传失败，请处理后再投稿')
         return
       }
       if (
@@ -479,7 +648,18 @@ export default {
       const apiEndpoint =
         this.editCode && this.editCode !== -1 ? `/article/video/update` : '/article/video'
 
-      this.httpPost(apiEndpoint, this.article, (json) => {
+      // videos 的顺序即 P 序；标题跟随本次编辑，留空则后端存空串（播放列表回退文件名）
+      const videos = this.parts.map((part) => ({
+        id: part.record.id,
+        title: (part.title || '').trim(),
+      }))
+      const payload = {
+        ...this.article,
+        video: videos[0],
+        videos,
+      }
+
+      this.httpPost(apiEndpoint, payload, (json) => {
         this.isSubmitting = false
 
         if (json.status === 200) {
@@ -506,37 +686,43 @@ export default {
     },
 
     videoUploadSuccess(value) {
-      if (value.status === 200) {
-        // 设置封面图和视频
-        for (let i = 0; i < value.data.length; i++) {
-          if (value.data[i].type === 5) {
-            continue
-          }
-          if (value.data[i].type === 0) {
-            this.article.video = value.data[i]
-            this.setTitle(value.data[i].fileOriginalName)
-
-            // 尝试从FilePond获取原始视频文件
-            try {
-              const filepondInstance = this.$refs.videoUploadTool.$refs.pond
-              if (filepondInstance && filepondInstance.getFiles().length > 0) {
-                const fileItem = filepondInstance.getFiles()[0]
-                if (fileItem && fileItem.file instanceof File) {
-                  this.videoFile = fileItem.file
-                }
-              }
-            } catch (error) {
-              console.warn('无法获取原始视频文件:', error)
-            }
-          }
+      const part = this.parts.find((item) => item.fileId === value.fileId)
+      if (value.status !== 200) {
+        if (part) {
+          part.status = 'error'
+          part.progress = 0
         }
-        this.showUploadFlie = false
-        this.showSuccessMessage('上传视频成功')
-      } else {
-        this.showErrorMessage(
-          '上传出现异常，请重试！' + (value.message || '') + ' ' + (value.data || '')
+        this.showErrorMessage('视频上传失败：' + (value.message || '请重试'))
+        return
+      }
+
+      const record = (value.data || []).find((item) => item.type === 0)
+      if (!part || !record) {
+        // 列表项已被移除（用户删除）或响应里没有视频记录，丢弃结果即可
+        if (part) {
+          part.status = 'error'
+          part.progress = 0
+        }
+        return
+      }
+
+      part.record = record
+      part.status = 'done'
+      part.progress = 100
+      part.name = record.fileOriginalName || part.name
+      // 标题被清空过就用文件名补上，用户改过的标题不动
+      if (!(part.title || '').trim()) {
+        part.title = this.baseName(part.name)
+      }
+      this.syncArticleVideo()
+      // 第一 P 的文件名自动补标题（标题已填写时不覆盖）
+      if (this.parts[0] === part) {
+        this.setTitle(record.fileOriginalName)
+      }
+      if (this.uploadDone) {
+        this.showSuccessMessage(
+          this.parts.length > 1 ? `共 ${this.parts.length} 个分 P 上传成功` : '上传视频成功'
         )
-        this.$refs.videoUploadTool.handleFilePondInit()
       }
     },
 
@@ -587,8 +773,49 @@ export default {
 </script>
 
 <style scoped>
-.video-file {
+.part-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.part-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
   border: 1px solid rgb(var(--v-theme-outline));
   background-color: rgb(var(--v-theme-surface-sunken));
+  border-radius: var(--app-radius-md);
+}
+
+.part-item__body {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.part-item__file {
+  display: flex;
+  align-items: center;
+  margin-top: 4px;
+  font-size: 0.75rem;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.part-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.part-item__actions {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
 }
 </style>

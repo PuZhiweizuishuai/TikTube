@@ -14,7 +14,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 @EnableConfigurationProperties(MyConfigProperties.class)
 public class TikTubeApplication {
 
-    public final static String VERSION = "v1.4.0 2026-10-12";
+    public final static String VERSION = "v1.5.0 2026-12-12";
 
     public static void main(String[] args) {
         SpringApplication.run(TikTubeApplication.class, args);

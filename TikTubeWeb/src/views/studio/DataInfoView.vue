@@ -36,7 +36,7 @@
           <v-col>
             <div class="text-caption text-medium-emphasis">
               {{ periodText }}
-              <v-tooltip location="top" text="观看人数按「用户 × 分P」去重统计，与稿件页的播放次数口径不同">
+              <v-tooltip location="top" text="观看人数按「用户 × 稿件」去重统计，与稿件页的播放次数口径不同">
                 <template #activator="{ props }">
                   <v-icon v-bind="props" icon="mdi-help-circle-outline" size="14" class="ml-1" />
                 </template>

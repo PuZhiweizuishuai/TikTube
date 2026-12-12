@@ -5,18 +5,18 @@
     <parent>
         <groupId>org.springframework.boot</groupId>
         <artifactId>spring-boot-starter-parent</artifactId>
-        <version>4.1.1</version>
+        <version>4.2.0</version>
         <relativePath/> <!-- lookup parent from repository -->
     </parent>
     <groupId>com.buguagaoshu</groupId>
     <artifactId>tiktube</artifactId>
-    <version>1.4.0</version>
+    <version>1.5.0</version>
     <name>Tiktube</name>
     <description>一个模仿YouTube的能发弹幕的视频网站</description>
 
     <properties>
         <java.version>25</java.version>
-        <mybatis-plus.version>3.5.17</mybatis-plus.version>
+        <mybatis-plus.version>3.5.19</mybatis-plus.version>
         <jjwt.version>0.12.6</jjwt.version>
         <javacv.version>1.5.13</javacv.version>
         <ip2region.version>3.3.7</ip2region.version>
@@ -141,6 +141,14 @@
             <groupId>com.mysql</groupId>
             <artifactId>mysql-connector-j</artifactId>
             <scope>runtime</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-flyway</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.flywaydb</groupId>
+            <artifactId>flyway-mysql</artifactId>
         </dependency>
         <!--        <dependency>-->
         <!--            <groupId>org.springframework.security</groupId>-->

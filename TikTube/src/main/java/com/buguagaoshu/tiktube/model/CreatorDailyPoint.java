@@ -7,7 +7,7 @@ import lombok.Data;
  *
  * 趋势图的一个 X 轴刻度。缺失的天由服务层补 0，保证前端拿到的序列连续。
  *
- * 口径说明：view 取 play_recording（用户 × 分P 唯一一条，重复观看只更新 update_time），
+ * 口径说明：view 取 play_recording（用户 × 稿件 唯一一条，重复观看只更新 update_time），
  * 因此它是「当日观看人数（去重）」而不是播放次数；其余五项都是事件表的真实新增量。
  *
  * @author Pu Zhiwei {@literal puzhiweipuzhiwei@foxmail.com}

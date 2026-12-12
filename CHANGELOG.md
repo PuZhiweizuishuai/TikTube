@@ -1,5 +1,34 @@
 # 更新日志
 
+## 2026-12-12
+
+修复评论 @、置顶、投票「代码写了却看不到效果」的问题，并补齐稿件投票
+
+- 根因：站点开启了评论审核（`web_config.openCommentExam=true`），`saveComment` 在审核分支直接 `return`；管理员审核通过时 `ExamineService` 只补发了回复通知，漏掉 `notifyMentions`，AI 审核通过则两类通知都没发——因此 `notification` 表里 `type=4`（提及我的）一直是 0 条。同时评论列表只查 `status=0`，作者连自己刚发的待审评论都看不到，也就没法在这条一级评论上发起投票或置顶。
+- 通知统一入口 `CommentService.notifyWhenVisible(commentId)`：免审核入库、管理员审核通过、AI 审核通过三条路径都走它，内部只对 `status=0` 的评论发送「回复 + @提及」，状态迁移保证不重复。审核中的评论现在对作者本人可见，卡片显示「审核中」徽章。
+- @用户按 Community 口径补齐：新增 `utils/MentionUtil.java`（统一正则、排除邮箱片段、最多通知 5 人）与 `GET /api/mentions/suggest|resolve`；前端新增 `utils/mentions.js`、`useMentionSuggest.js`、`MentionSuggest.vue`、`useVditorMention.js`，两个评论编辑器输入 `@` 即可联想选人；正文里的 `@用户名` 只有解析到真实用户才渲染为 `/user/{id}` 链接（此前无脑跳搜索页，且邮箱片段会误伤）。
+- 置顶：管理员判定兼容 session / token 两条路径；每个稿件最多 3 条置顶（对齐 Community）；前端 `canPin` 统一转数字比较，避免 Long 与字符串严格相等导致按钮永不显示。
+- 投票：`poll` 唯一索引由 `uk_poll_comment(comment_id)` 改为 `uk_poll_target(article_id, comment_id)`，`comment_id=0` 表示投票挂在稿件本身；新增稿件投票接口 `GET/POST /api/poll/article`（仅稿件作者可发起、一个稿件一个投票）与前端 `ArticlePoll.vue`，挂在视频/文章详情页。`POST /api/poll/vote` 由评论投票与稿件投票共用。
+- 登录拦截器放行 `/api/poll/**` 与 `/api/mentions/**`（写入接口内部自行判断登录态），否则游客查看投票结果会被 401 打断。
+- 数据库变更见 `SQL_upgrade/upgrade-2026-12-12-article-poll.sql`（幂等，可重复执行）；`tik_tube.sql` 已同步。
+
+**同日追加：投票功能增强与 @ 权限收紧**
+
+- 投票新增单选 / 多选（`selection_mode`）与多选最多可选数（`max_choices`）、截止时间（`end_time`，0/NULL 不限）、结果可见性（`result_visibility`：直接可见 / 投票后可见）。截止时间必须晚于当前时间，过期后自动视为结束且不可再投。
+- 「投票后可见」由**服务端把票数、占比、参与人数清零**，不是只在前端隐藏；参与人数以选票计，百分比以参与人数为分母（多选合计可超 100%，业内通行口径）。
+- 新增 `poll_ballot` 选票表：`(poll_id, user_id)` 唯一键保证一人一票，多选也只算 1 人；`poll_vote` 唯一键改为 `(ballot_id, option_id)`，一张选票可含多个选项但同一选项不可重复。先插选票再插选项票，并发下唯一键兜底；投票发出后不可改。
+- 所有投票（评论 / 稿件）均要求登录；游客可查看「直接可见」的结果，或看到「登录后参与投票」入口。创建投票同样要求登录。
+- 文本稿件：`POST /api/article/text` 的 `TextArticleDto` 新增可选 `poll` 配置，`saveText` 在同一事务里创建稿件与投票，任一步失败整体回滚；投稿页 `UploadText.vue` 新增「投票设置（可选）」区块并纳入草稿。视频稿件保持原有逻辑——发布后由作者在详情页发起。
+- 前端抽出 `PollCard.vue`（展示 + 单选/多选投票）与 `PollComposer.vue`（配置编辑），`utils/poll.js` 统一默认值、校验与日期换算，`ArticlePoll.vue` / `CommentPoll.vue` 只保留各自的发起入口。
+- @ 接口防滥用：未登录用户在两个评论编辑器输入 `@` 不再弹联想、也不请求 `/api/mentions/suggest`；后端 suggest 接口同时拒绝未登录。`resolve` 仍公开（正文渲染需要），但一次最多解析 20 个名字。
+- 数据库变更见 `SQL_upgrade/upgrade-2026-12-12-poll-enhancement.sql`（幂等）；`tik_tube.sql` 已同步。新增 `PollServiceImplTest` 覆盖票数清零、多选上限、截止时间与重复投票。
+
+整合 Flyway 实现数据库版本自动迁移：新增 `spring-boot-starter-flyway` 与 `flyway-mysql` 依赖，表结构脚本统一放到 `TikTube/src/main/resources/db/migration`（`V1` 为全量基线，`V2` 把误建在 `oss_config` 上的 `idx_user_create_time` 移回 `user`）。启动时新库自动建表并写入默认分区，存量库以 `V1` 为基线只执行后续增量迁移；已执行过的迁移脚本被修改会直接启动失败。后续表结构变更只需新增 `V{n}__说明.sql`，不再手工维护 `SQL_upgrade`。
+
+播放历史记录改为「同一稿件只保留一条」：`play_recording` 唯一索引由 `(user_id, article_id, video_id)` 改为 `(user_id, article_id)`，同一用户重复观看同一稿件只推进最后观看的分 P、进度与 `update_time`，多 P 稿件不再按分 P 在历史记录里刷屏；历史记录接口补充 `partNumber` / `partCount` / `partDuration`，前端卡片据此拼出 `?p=分P&seek=进度` 直接落到那次观看的分 P 与位置，进度条按分 P 时长计算，手动切 P（含自动连播）时丢弃 `seek` 避免把上一 P 的进度带到新 P；未登录观看（`user_id = -1`）不再写历史，客户端上报的 NaN / 负数进度直接丢弃、超过分 P 时长的按时长封顶，避免一条脏上报让整批 upsert 反复失败。存量库由新增的 `V4__play_recording_per_article.sql` 自动去重并换索引（未登录观看的脏行一并清理），`tik_tube.sql` 已同步；创作中心与管理后台的「观看人数」口径说明同步为「用户 × 稿件」
+
+播放页与文章页的布局修补：视频详情页的稿件投票卡片与视频卡片之间补上间距（与评论区统一 `mt-4`）；新增 YouTube 式影院模式，标题信息栏右侧的「影院模式」按钮切换（按钮不叠在播放器上，避免点击被播放器的点击播放逻辑吞掉），播放器横跨整页铺满宽度、标题与评论留在下方左栏、推荐回到右栏，页面改用 CSS Grid 重排栅格区域，切换模式不会重建播放器（不丢播放进度）；文章详情页正文取消 780px 行宽限制，铺满所属卡片；「作者 / 目录 / TA 的其它文章」等侧栏卡片改用玻璃质感（`Main.css` 新增 `.app-glass-card`：半透明表面 + 细描边 + 背景模糊 + 柔和投影，深浅两套主题共用）。另外 V4 迁移脚本按 Flyway 的不可变约定还原为已应用的版本（之前改动注释导致启动时校验和不匹配）
+
 ## 2026-12-11
 
 新增视频分片上传：会话表 `upload_task` 记录分片进度与文件指纹，接口 `POST /api/upload/video/init`、`GET /api/upload/video/status/{uploadId}`、`POST /api/upload/video/chunk`、`POST /api/upload/video/complete`、`POST /api/upload/video/abort`，超过保留期的会话由 `DeleteUploadTaskTasks` 定时清理。`complete` 用条件更新抢占合并权，重复调用只合并一次、只写一条 `file_table`；合并前逐片核对大小，同一会话的写分片/合并/清理互斥。前端 `utils/chunk-upload.js` 计算 SHA-256 指纹支持秒传与刷新后续传（失败重试 3 次），FilePond 上传走自定义 process

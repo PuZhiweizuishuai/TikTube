@@ -15,13 +15,14 @@
     #extra           卡片底部额外部件
 -->
 <script setup>
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import ShowMarkdown from '@/components/vditor/ShowMarkdown.vue'
 import AppSnackbar from '@/components/common/AppSnackbar.vue'
 import { useLike } from '@/composables/useLike'
 import { useMessage } from '@/composables/useMessage'
 import TimeUtil from '@/utils/time-util'
 import { getUaBrief } from '@/utils/format'
+import { buildMentionMarkdown } from '@/utils/mentions'
 
 const props = defineProps({
   /** 评论对象 */
@@ -84,17 +85,27 @@ const showReplyTarget = computed(
 )
 
 /**
- * @提及渲染：把正文里的 @用户名 变成指向站内搜索的链接。
- * 用户名只允许中英文/数字/下划线/短横线（后端同款正则），所以可以直接拼 markdown 链接；
- * encodeURIComponent 保证中文用户名也能正确进 query。
+ * @提及渲染：只把「真实存在的用户」包成指向用户主页的 markdown 链接。
+ * 此前是所有 @xxx 无脑变成搜索链接，邮箱片段、随手写的 @ 都会误伤，
+ * 而且点进去是搜索页而不是被提及的人（Community 的口径是 /user/{id}）。
+ * 用户名 → 用户 由 mentions.js 批量解析并缓存，多个卡片同一帧只发一次请求。
  */
-const displayMarkdown = computed(() => {
-  const text = props.comment?.comment || ''
-  if (!text.includes('@')) return text
-  return text.replace(/@([A-Za-z0-9_\u4e00-\u9fa5-]{2,30})/g, (match, name) => {
-    return `[@${name}](/search?key=${encodeURIComponent(name)})`
-  })
-})
+const displayMarkdown = ref(props.comment?.comment || '')
+let renderSeq = 0
+watch(
+  () => props.comment?.comment,
+  async (text) => {
+    const current = ++renderSeq
+    const source = text || ''
+    if (!source.includes('@')) {
+      displayMarkdown.value = source
+      return
+    }
+    const rendered = await buildMentionMarkdown(source)
+    if (current === renderSeq) displayMarkdown.value = rendered
+  },
+  { immediate: true }
+)
 
 async function toggleLike() {
   const result = await toggleLikeRequest()

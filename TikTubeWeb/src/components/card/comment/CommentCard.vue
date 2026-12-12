@@ -1,7 +1,8 @@
 <!--
   一级评论卡片
   原先 259 行自绘模板 + 重复的点赞/点踩逻辑，现在全部下沉到 BaseCommentCard，
-  这里只保留一级评论特有的：up 主标识、置顶标识与置顶按钮、投票卡片、回复抽屉（二级评论弹窗）、锚点。
+  这里只保留一级评论特有的：up 主标识、置顶标识与置顶按钮、回复抽屉（二级评论弹窗）、锚点。
+  评论级投票已下线（投票统一挂在稿件上），卡片不再渲染投票区域。
 -->
 <template>
   <div>
@@ -13,6 +14,15 @@
       @open="$emit('open', $event)"
     >
       <template #header-extra>
+        <v-chip
+          v-if="comment && comment.status === -1"
+          size="x-small"
+          variant="tonal"
+          color="warning"
+          prepend-icon="mdi-clock-outline"
+        >
+          审核中
+        </v-chip>
         <v-chip
           v-if="comment && comment.isTop === 1"
           size="x-small"
@@ -30,10 +40,6 @@
         >
           楼主
         </v-chip>
-      </template>
-
-      <template #content-below>
-        <CommentPoll :comment="comment" @refresh="$emit('refresh')" />
       </template>
 
       <template v-if="canPin" #actions-extra>
@@ -61,7 +67,6 @@
 <script setup>
 import { ref } from 'vue'
 import BaseCommentCard from '@/components/card/comment/BaseCommentCard.vue'
-import CommentPoll from '@/components/card/comment/CommentPoll.vue'
 import SecondComment from '@/components/card/comment/SecondComment.vue'
 
 defineProps({

@@ -56,7 +56,8 @@ public class CommentController {
                                      HttpServletRequest request) {
         Integer status = commentService.toggleCommentTop(commentEntity.getId(), request);
         if (status == null) {
-            return ResponseDetails.ok(ReturnCodeEnum.NO_POWER.getCode(), "没有置顶权限或评论不存在");
+            return ResponseDetails.ok(ReturnCodeEnum.NO_POWER.getCode(),
+                    "操作失败：没有置顶权限、评论不存在或该稿件置顶数已达上限");
         }
         return ResponseDetails.ok().put("data", status);
     }

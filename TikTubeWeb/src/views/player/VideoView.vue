@@ -1,292 +1,271 @@
 <template>
-  <div>
-    <v-container fluid>
-      <!-- 添加 Snackbar 组件 -->
-      <v-snackbar v-model="snackbar.show" :color="snackbar.color" :timeout="2000" location="top">
-        {{ snackbar.text }}
-      </v-snackbar>
+  <div class="video-page" :class="{ 'video-page--theater': theater }">
+    <v-snackbar v-model="snackbar.show" :color="snackbar.color" :timeout="2000" location="top">
+      {{ snackbar.text }}
+    </v-snackbar>
 
-      <v-row style="padding-top: 12px; padding-bottom: 12px">
-        <v-col style="padding-bottom: 0px">
-          <PlayerVideo
-            v-if="playVideoData != null && adsInfoStatus"
-            :key="playVideoData.id"
-            :article="parseInt(id)"
-            :video="playVideoData"
-            :picurl="videoData.imgUrl"
-            :open-ads="openAds"
-            :ads-info="adsInfo"
-            @ended="playNextPart"
-          />
-        </v-col>
-      </v-row>
-    </v-container>
-    <!-- 视频详情 -->
-    <v-container v-if="videoData != null" style="padding-top: 0px">
-      <v-row>
-        <v-col :cols="colsWidth">
-          <!-- 视频标题 -->
-          <v-card flat>
-            <v-card-title class="text-h5 px-0">
-              {{ videoData.title }}
-            </v-card-title>
+    <v-container class="video-page__container" fluid>
+      <!--
+        两栏栅格用 CSS Grid 而不是 v-row/v-col：影院模式下播放器要横跨两栏铺满屏幕宽度，
+        栅格区域可以直接重排，播放器组件不会被销毁重建（切换模式不丢播放进度）
+      -->
+      <div class="video-page__grid" :class="{ 'video-page__grid--theater': theater }">
+        <!-- 播放器 -->
+        <div class="video-page__player">
+          <div class="video-player">
+            <PlayerVideo
+              v-if="playVideoData != null && adsInfoStatus"
+              :key="playVideoData.id"
+              :article="parseInt(id)"
+              :video="playVideoData"
+              :picurl="videoData ? videoData.imgUrl : ''"
+              :open-ads="openAds"
+              :ads-info="adsInfo"
+              @ended="playNextPart"
+            />
+          </div>
+        </div>
 
-            <!-- 视频交互工具栏 -->
-            <v-card-actions class="px-0 py-2">
-              <div class="d-flex flex-wrap align-center w-100">
-                <div class="d-flex flex-wrap">
-                  <v-btn
-                    prepend-icon="mdi-thumb-up"
-                    :variant="isLiked ? 'flat' : 'tonal'"
-                    color="primary"
-                    @click="likeVideo"
-                    class="ma-1"
-                  >
-                    {{ videoData.likeCount }}
-                  </v-btn>
-                  <v-btn
-                    prepend-icon="mdi-thumb-down"
-                    :variant="isDisliked ? 'flat' : 'tonal'"
-                    color="error"
-                    @click="dislikeVideo"
-                    class="ma-1"
-                  >
-                    {{ videoData.dislikeCount }}
-                  </v-btn>
-                  <v-btn prepend-icon="mdi-share" variant="tonal" @click="shareDialog = true" class="ma-1">
-                    分享
-                  </v-btn>
-                  <v-btn
-                    prepend-icon="mdi-content-save"
-                    color="orange-lighten-2"
-                    :variant="isFavorited ? 'flat' : 'tonal'"
-                    @click="favoritesClick"
-                    class="ma-1"
-                  >
-                    <span v-if="isFavorited">取消收藏</span>
-                    <span v-else>收藏</span>
-                  </v-btn>
-                </div>
-                
-                <v-spacer class="d-none d-sm-block"></v-spacer>
-                
-                <div class="d-flex flex-wrap mt-2 mt-sm-0">
-                  <v-chip variant="outlined" color="orange-lighten-2" class="ma-1">
-                    {{ videoData.favoriteCount }} 次收藏
-                  </v-chip>
-                  <v-chip variant="outlined" color="blue" class="ma-1">
-                    {{ videoData.viewCount }} 次观看
-                  </v-chip>
-                  <v-chip variant="outlined" class="ma-1">
-                    {{ videoData.danmakuCount }} 弹幕
-                  </v-chip>
-                </div>
-              </div>
-            </v-card-actions>
+        <!-- 主列：标题 → 操作区 → 简介 → 投票 → 评论 -->
+        <div class="video-page__main">
 
-            <!-- 视频分类信息 -->
-            <v-card-subtitle class="px-0 py-2">
-              <router-link
-                v-if="videoData.childrenCategory.fatherId !== 0"
-                :to="`/v/${videoData.fatherCategory.id}`"
-                class="category-link text-decoration-none"
-              >
-                {{ videoData.fatherCategory.name }}
-              </router-link>
-              /
-              <router-link
-                :to="`/v/${videoData.childrenCategory.id}`"
-                class="category-link text-decoration-none"
-              >
-                {{ videoData.childrenCategory.name }}
-              </router-link>
-              &nbsp;&nbsp;&nbsp;&nbsp; 发布于：
-              {{ TimeUtil.renderTime(videoData.createTime) }}
-
-              <v-btn class="ml-2" color="red" size="small" variant="text" @click="showReportDialog=true">
-                举报
-              </v-btn>
-            </v-card-subtitle>
-
-            <v-divider class="my-2"></v-divider>
-          </v-card>
-
-          <!-- 用户信息和视频描述集成 -->
-          <v-card class="my-2" variant="elevated">
-            <v-row no-gutters>
-              <!-- 左侧用户信息 -->
-              <v-col cols="12" sm="auto" class="pa-2">
-                <div class="d-flex align-center">
-                  <router-link :to="`/user/${videoData.userId}`">
-                    <v-avatar size="48" class="mr-2">
-                      <v-img :src="videoData.avatarUrl" alt="用户头像"></v-img>
-                    </v-avatar>
-                  </router-link>
-                  <div>
-                    <router-link :to="`/user/${videoData.userId}`" class="text-decoration-none">
-                      <div class="text-subtitle-1 font-weight-bold">{{ videoData.username }}</div>
-                    </router-link>
-                    <div class="text-caption text-grey">个性签名: {{ videoData.introduction }}</div>
-                  </div>
-                  <v-spacer></v-spacer>
-                  <v-btn
-                    v-if="videoData.userId !== userInfo.userData?.id"
-                    :color="isFollowed ? 'grey' : 'primary'"
-                    :variant="isFollowed ? 'flat' : 'outlined'"
-                    density="comfortable"
-                    class="ml-2"
-                    :prepend-icon="isFollowed ? 'mdi-account-check' : 'mdi-account-plus'"
-                    @click="toggleFollow"
-                  >
-                    {{ videoData.fansCount }} {{ isFollowed ? '已关注' : '关注' }}
-                  </v-btn>
-                </div>
-              </v-col>
-            </v-row>
-
-            <v-divider></v-divider>
-
-            <!-- 视频描述 -->
-            <v-card-text class="py-2">
-              <div class="d-flex align-start">
-                <div class="text-body-2">{{ videoData.describes }}</div>
-
-              </div>
-            </v-card-text>
-
-            <!-- 标签 -->
-            <v-card-text class="pt-0 pb-2">
-              <v-chip-group>
-                <v-chip
-                  v-for="item in videoData.tag"
-                  :key="item"
-                  size="small"
-                  variant="flat"
-                  color="primary"
-                  density="comfortable"
-                  class="mr-1"
-                >
-                  {{ item }}
-                </v-chip>
-              </v-chip-group>
-            </v-card-text>
-          </v-card>
-
-          <Comment
-            :article="id"
-            :author-id="videoData.userId"
-            :typenum="1"
-            :count="videoData.commentCount"
-          />
-
-          <!-- 评论区 -->
-        </v-col>
-
-        <!-- 右侧推荐视频（在宽屏下显示） -->
-        <v-col v-if="colsWidth === 8" cols="4">
-          <!-- 多 P 播放列表 -->
+          <!-- 小屏：分 P 列表紧跟播放器，否则会被推到评论区下方 -->
           <VideoPlaylist
-            v-if="showPlaylist"
-            class="mb-4"
+            v-if="showPlaylist && videoData != null && !isLargeScreen"
+            class="mt-3"
             :parts="videoParts"
             :current="currentPart"
             @select="selectPart"
           />
-          <v-card class="mb-4">
-            <v-card-title class="d-flex align-center">
-              <v-icon class="mr-2">mdi-playlist-play</v-icon>
-              推荐视频
-            </v-card-title>
-            <v-card-text>
-              <p
-                class="text-center text-body-2 text-grey mb-3"
-                v-if="videoData.similar && videoData.similar.length === 0"
-              >
-                暂无推荐视频
-              </p>
-              <p
-                class="text-center text-body-2 text-grey mb-3"
-                v-else-if="videoData.similar && allItemsHaveSort"
-              >
-                暂未发现可以推荐的视频，为你推荐热门内容
-              </p>
-              <v-row>
-                <v-col cols="12" v-for="item in videoData.similar" :key="item.id" class="py-2">
-                  <div class="position-relative">
-                    <VideoCared :video="item" />
-                    <v-chip
-                      v-if="item.sort !== null && item.sort !== undefined"
-                      color="red"
-                      size="small"
-                      class="position-absolute top-0 start-0 ma-2 pa-1"
-                      variant="elevated"
-                    >
-                      <v-icon size="x-small" start>mdi-fire</v-icon>
-                      热门
-                    </v-chip>
-                  </div>
-                </v-col>
-              </v-row>
-            </v-card-text>
-          </v-card>
-        </v-col>
-      </v-row>
 
-      <!-- 小屏幕下的推荐视频（在评论区后面显示） -->
-      <v-row v-if="colsWidth === 12 && videoData != null">
-        <v-col cols="12">
-          <v-card class="mb-4">
-            <v-card-title class="d-flex align-center">
-              <v-icon class="mr-2">mdi-playlist-play</v-icon>
-              推荐视频
-            </v-card-title>
-            <v-card-text>
+          <template v-if="videoData != null">
+            <!-- 标题与元信息 -->
+            <header class="video-head">
+              <h1 class="video-head__title">{{ videoData.title }}</h1>
+              <div class="video-head__meta">
+                <span>{{ formatCount(videoData.viewCount) }} 次观看</span>
+                <span class="video-head__dot">·</span>
+                <span>{{ TimeUtil.renderTime(videoData.createTime) }}</span>
+                <template v-if="hasCategory">
+                  <span class="video-head__dot">·</span>
+                  <router-link
+                    v-if="videoData.childrenCategory.fatherId !== 0"
+                    :to="`/v/${videoData.fatherCategory.id}`"
+                    class="video-head__link"
+                  >
+                    {{ videoData.fatherCategory.name }}
+                  </router-link>
+                  <span v-if="videoData.childrenCategory.fatherId !== 0" class="video-head__dot">/</span>
+                  <router-link :to="`/v/${videoData.childrenCategory.id}`" class="video-head__link">
+                    {{ videoData.childrenCategory.name }}
+                  </router-link>
+                </template>
+                <v-btn
+                  class="ms-auto"
+                  size="small"
+                  variant="text"
+                  :prepend-icon="theater ? 'mdi-arrow-collapse' : 'mdi-overscan'"
+                  :aria-pressed="theater ? 'true' : 'false'"
+                  @click="theater = !theater"
+                >
+                  {{ theater ? '退出影院' : '影院模式' }}
+                </v-btn>
+                <v-btn
+                  size="small"
+                  variant="text"
+                  color="error"
+                  prepend-icon="mdi-flag-outline"
+                  @click="showReportDialog = true"
+                >
+                  举报
+                </v-btn>
+              </div>
+            </header>
+
+            <!-- 操作区：左侧互动按钮，右侧频道信息（参考 YouTube 单行布局） -->
+            <div class="video-actions">
+              <div class="video-actions__group">
+                <!-- 点赞 / 点踩合并成一体，避免两个大按钮抢视觉 -->
+                <v-sheet class="video-actions__like" rounded="pill" border>
+                  <v-btn
+                    variant="text"
+                    size="small"
+                    :color="isLiked ? 'primary' : undefined"
+                    :prepend-icon="isLiked ? 'mdi-thumb-up' : 'mdi-thumb-up-outline'"
+                    @click="likeVideo"
+                  >
+                    {{ formatCount(videoData.likeCount) }}
+                  </v-btn>
+                  <v-divider vertical inset />
+                  <v-btn
+                    variant="text"
+                    size="small"
+                    :color="isDisliked ? 'error' : undefined"
+                    :prepend-icon="isDisliked ? 'mdi-thumb-down' : 'mdi-thumb-down-outline'"
+                    @click="dislikeVideo"
+                  >
+                    {{ formatCount(videoData.dislikeCount) }}
+                  </v-btn>
+                </v-sheet>
+
+                <v-btn
+                  variant="tonal"
+                  rounded="pill"
+                  size="small"
+                  prepend-icon="mdi-share-variant"
+                  @click="shareDialog = true"
+                >
+                  分享
+                </v-btn>
+
+                <v-btn
+                  variant="tonal"
+                  rounded="pill"
+                  size="small"
+                  :color="isFavorited ? 'orange-lighten-2' : undefined"
+                  :prepend-icon="isFavorited ? 'mdi-bookmark-check' : 'mdi-bookmark-outline'"
+                  @click="favoritesClick"
+                >
+                  {{ isFavorited ? '已收藏' : '收藏' }}
+                  {{ formatCount(videoData.favoriteCount) }}
+                </v-btn>
+              </div>
+
+              <div class="video-actions__channel">
+                <router-link
+                  :to="`/user/${videoData.userId}`"
+                  class="video-actions__author text-decoration-none"
+                >
+                  <v-avatar size="40" color="surface-variant">
+                    <v-img
+                      v-if="videoData.avatarUrl"
+                      :src="videoData.avatarUrl"
+                      :alt="videoData.username"
+                      cover
+                    />
+                    <v-icon v-else size="22">mdi-account-circle-outline</v-icon>
+                  </v-avatar>
+                  <div class="video-actions__author-name">
+                    <div class="text-body-2 font-weight-medium">{{ videoData.username }}</div>
+                    <div class="text-caption text-medium-emphasis">
+                      {{ formatCount(videoData.fansCount) }} 粉丝
+                    </div>
+                  </div>
+                </router-link>
+
+                <v-btn
+                  v-if="Number(videoData.userId) !== Number(userInfo.userData?.id)"
+                  rounded="pill"
+                  size="small"
+                  :variant="isFollowed ? 'tonal' : 'flat'"
+                  :color="isFollowed ? undefined : 'primary'"
+                  @click="toggleFollow"
+                >
+                  {{ isFollowed ? '已关注' : '关注' }}
+                </v-btn>
+              </div>
+            </div>
+
+            <!-- 简介与标签 -->
+            <v-card class="video-desc" variant="tonal" rounded="lg">
+              <v-card-text class="text-body-2 pb-2">
+                <p
+                  v-if="videoData.describes"
+                  class="video-desc__text"
+                  :class="{ 'video-desc__text--clamp': !descExpanded && canExpandDesc }"
+                >
+                  {{ videoData.describes }}
+                </p>
+                <p v-else class="text-medium-emphasis ma-0">作者还没有填写简介</p>
+                <v-btn
+                  v-if="canExpandDesc"
+                  size="x-small"
+                  variant="text"
+                  class="mt-1 px-0"
+                  @click="descExpanded = !descExpanded"
+                >
+                  {{ descExpanded ? '收起' : '展开' }}
+                </v-btn>
+              </v-card-text>
+
+              <template v-if="videoData.tag && videoData.tag.length">
+                <v-divider />
+                <v-card-text class="pt-2 pb-2">
+                  <v-chip-group>
+                    <v-chip
+                      v-for="item in videoData.tag"
+                      :key="item"
+                      size="small"
+                      variant="flat"
+                      color="primary"
+                      density="comfortable"
+                      class="me-1"
+                    >
+                      {{ item }}
+                    </v-chip>
+                  </v-chip-group>
+                </v-card-text>
+              </template>
+            </v-card>
+
+            <!-- 稿件投票：作者/管理员可发起，观众一人一票 -->
+            <ArticlePoll class="mt-4" :article-id="id" :author-id="videoData.userId" />
+
+            <Comment
+              class="mt-4"
+              :article="id"
+              :author-id="videoData.userId"
+              :typenum="1"
+              :count="videoData.commentCount"
+            />
+          </template>
+        </div>
+
+        <!-- 侧边栏：多 P 播放列表 + 推荐视频（小屏时自然落到评论区下方） -->
+        <aside class="video-page__side video-side">
+            <VideoPlaylist
+              v-if="showPlaylist && videoData != null && isLargeScreen"
+              class="mb-4"
+              :parts="videoParts"
+              :current="currentPart"
+              @select="selectPart"
+            />
+
+            <div v-if="videoData != null" class="video-side__related">
+              <h2 class="video-side__title">推荐视频</h2>
+
               <p
-                class="text-center text-body-2 text-grey mb-3"
                 v-if="videoData.similar && videoData.similar.length === 0"
+                class="text-body-2 text-medium-emphasis"
               >
                 暂无推荐视频
               </p>
-              <p
-                class="text-center text-body-2 text-grey mb-3"
-                v-else-if="videoData.similar && allItemsHaveSort"
-              >
+              <p v-else-if="allItemsHaveSort" class="text-body-2 text-medium-emphasis">
                 暂未发现可以推荐的视频，为你推荐热门内容
               </p>
-              <v-row>
-                <v-col
-                  cols="12"
-                  sm="6"
-                  md="4"
-                  v-for="item in videoData.similar"
-                  :key="item.id"
-                  class="py-2"
+
+              <div v-for="item in videoData.similar" :key="item.id" class="video-side__item">
+                <VideoCared :video="item" compact />
+                <v-chip
+                  v-if="item.sort !== null && item.sort !== undefined"
+                  color="red"
+                  size="x-small"
+                  variant="flat"
+                  class="video-side__hot"
                 >
-                  <div class="position-relative">
-                    <VideoCared :video="item" />
-                    <v-chip
-                      v-if="item.sort !== null && item.sort !== undefined"
-                      color="red"
-                      size="small"
-                      class="position-absolute top-0 start-0 ma-2 pa-1"
-                      variant="elevated"
-                    >
-                      <v-icon size="x-small" start>mdi-fire</v-icon>
-                      热门
-                    </v-chip>
-                  </div>
-                </v-col>
-              </v-row>
-            </v-card-text>
-          </v-card>
-        </v-col>
-      </v-row>
+                  <v-icon size="x-small" start>mdi-fire</v-icon>
+                  热门
+                </v-chip>
+              </div>
+            </div>
+          </aside>
+      </div>
 
       <v-dialog v-model="showReportDialog" width="50vh">
-        <OpinionCard 
-          :targetId="id" 
+        <OpinionCard
+          :targetId="id"
           :typeNum="0"
-          :target-title="videoData.title"  
+          :target-title="videoData ? videoData.title : ''"
           :isReport="true"
           @close="showReportDialog = false"
           @success="handleReportSuccess"
@@ -295,7 +274,7 @@
 
       <!-- 分享卡片弹窗 -->
       <v-dialog max-width="600" v-model="shareDialog">
-        <ShareCard :article="{ id: id, title: videoData.title }" />
+        <ShareCard :article="{ id: id, title: videoData ? videoData.title : '' }" />
       </v-dialog>
 
       <!-- 收藏夹选择弹窗 -->
@@ -320,6 +299,8 @@ import VideoCared from '@/components/card/VideoCard.vue'
 import Power from '@/utils/check-power'
 import OpinionCard from '@/components/card/OpinionCard.vue'
 import FavoriteDialog from '@/components/common/FavoriteDialog.vue'
+import ArticlePoll from '@/components/card/ArticlePoll.vue'
+import { formatCount } from '@/utils/format'
 export default {
   name: 'VideoView',
   components: {
@@ -330,6 +311,7 @@ export default {
     VideoCared,
     OpinionCard,
     FavoriteDialog,
+    ArticlePoll,
   },
   data() {
     return {
@@ -340,8 +322,6 @@ export default {
       playVideoData: null,
       /** 当前播放的分 P 序号（0 基） */
       currentPart: 0,
-      windowSize: {},
-      colsWidth: 8,
       isLiked: false,
       isDisliked: false,
       isFavorited: false,
@@ -358,6 +338,10 @@ export default {
       favoriteDialog: false,
       openAds: false,
       showReportDialog: false,
+      /** 简介是否展开（超过两行才出现展开按钮） */
+      descExpanded: false,
+      /** 影院模式：播放器横跨整页铺满宽度，标题/评论仍在左栏，推荐回到右栏 */
+      theater: false,
     }
   },
   computed: {
@@ -376,6 +360,47 @@ export default {
     showPlaylist() {
       return this.videoParts.length > 1
     },
+    /** 宽屏时播放列表放右侧栏，小屏时贴到播放器下方 */
+    isLargeScreen() {
+      return this.$vuetify.display.lgAndUp
+    },
+    /** 后端可能只带子分区，缺父分区时整段不渲染 */
+    hasCategory() {
+      const children = this.videoData && this.videoData.childrenCategory
+      if (!children) return false
+      return children.fatherId === 0 ? true : !!this.videoData.fatherCategory
+    },
+    /** 简介超过两行才需要「展开/收起」，短简介不显示按钮 */
+    canExpandDesc() {
+      const text = (this.videoData && this.videoData.describes) || ''
+      return text.length > 80
+    },
+  },
+  watch: {
+    // 同一路由不同稿件时组件会被复用（推荐视频跳转），需要重新拉数据
+    '$route.params.id'(value) {
+      const nextId = parseInt(value)
+      if (!nextId || nextId === this.id) return
+      this.id = nextId
+      this.videoData = null
+      this.playVideoData = null
+      this.currentPart = 0
+      this.getAllVideoInfo()
+    },
+    // 浏览器前进/后退或外部链接改 ?p= 时，同步当前分 P
+    '$route.query.p'(value) {
+      if (!this.videoData) return
+      const parts = this.videoParts
+      const requested = parseInt(value, 10)
+      const index =
+        Number.isInteger(requested) && requested >= 1 && requested <= parts.length
+          ? requested - 1
+          : 0
+      if (index === this.currentPart) return
+      this.currentPart = index
+      this.playVideoData = parts[index] || null
+      window.scrollTo({ top: 0, behavior: 'smooth' })
+    },
   },
   created() {
     window.scrollTo({
@@ -384,38 +409,28 @@ export default {
     })
     this.id = parseInt(this.$route.params.id)
     this.getAllVideoInfo()
-    this.onResize()
-    window.addEventListener('resize', this.onResize)
-  },
-  beforeUnmount() {
-    window.removeEventListener('resize', this.onResize)
   },
   methods: {
+    formatCount,
     handleReportSuccess() {
       // 处理举报成功的逻辑
-      //this.showReportDialog = false
     },
     /** 切换分 P：换 playVideoData 并把 ?p= 写进 URL（1 基），刷新后停在同一 P */
     selectPart(index) {
       if (index === this.currentPart || index < 0 || index >= this.videoParts.length) return
       this.currentPart = index
       this.playVideoData = this.videoParts[index]
-      this.$router.replace({ query: { ...this.$route.query, p: String(index + 1) } })
+      // ?seek= 是历史记录带进来的续播位置，只对当时那个分 P 有意义，
+      // 手动换 P（含播完自动连播）时必须丢掉，否则会把上一 P 的进度带到新 P
+      const query = { ...this.$route.query, p: String(index + 1) }
+      delete query.seek
+      this.$router.replace({ query })
       window.scrollTo({ top: 0, behavior: 'smooth' })
     },
     /** 当前 P 播完自动播下一 P（没有下一 P 就停在当前） */
     playNextPart() {
       if (this.currentPart + 1 < this.videoParts.length) {
         this.selectPart(this.currentPart + 1)
-      }
-    },
-    // 控制页面大小
-    onResize() {
-      this.windowSize = { x: window.innerWidth, y: window.innerHeight }
-      if (this.windowSize.x < 900) {
-        this.colsWidth = 12
-      } else {
-        this.colsWidth = 8
       }
     },
     videoInfo() {
@@ -669,23 +684,209 @@ export default {
 }
 </script>
 
-<style>
-/* .category-link 的颜色已统一到 Main.css，跟随主题变化 */
-
-.position-relative {
-  position: relative;
+<style scoped>
+/* 播放页容器：限制最大宽度，避免超宽屏下播放器被拉成一片；影院模式解除限制 */
+.video-page__container {
+  max-width: 1750px;
+  padding: 16px 24px 32px;
 }
 
-.position-absolute {
+.video-page--theater .video-page__container {
+  max-width: none;
+  padding-inline: 8px;
+}
+
+/* ---------- 页面栅格 ---------- */
+.video-page__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  grid-template-areas:
+    'player side'
+    'main   side';
+  gap: 12px 24px;
+  align-items: start;
+}
+
+/* 影院模式：播放器横跨两栏铺满整页，标题/评论留在下方左栏，推荐回到右栏 */
+.video-page__grid--theater {
+  grid-template-areas:
+    'player player'
+    'main   side';
+}
+
+.video-page__player {
+  grid-area: player;
+  min-width: 0;
+}
+
+.video-page__main {
+  grid-area: main;
+  min-width: 0;
+}
+
+.video-page__side {
+  grid-area: side;
+  min-width: 0;
+}
+
+/* 断点与 Vuetify 的 lg（1280px，isLargeScreen 用的就是它）保持一致 */
+@media (max-width: 1279px) {
+  .video-page__grid,
+  .video-page__grid--theater {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'player'
+      'main'
+      'side';
+  }
+}
+
+/* ---------- 播放器 ---------- */
+.video-player {
+  border-radius: var(--app-radius-md);
+  overflow: hidden;
+  background-color: #000;
+}
+
+/* 影院模式允许播放器比常规模式更高，尽量吃满一屏 */
+.video-page--theater .video-player :deep(#artRef) {
+  max-height: calc(100vh - var(--app-header-height) - 32px);
+}
+
+/* ---------- 标题与元信息 ---------- */
+.video-head {
+  margin-top: 12px;
+}
+
+.video-head__title {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: rgb(var(--v-theme-on-surface));
+  word-break: break-word;
+}
+
+.video-head__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 0.8125rem;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
+.video-head__dot {
+  margin: 0 6px;
+}
+
+.video-head__link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.video-head__link:hover {
+  color: rgb(var(--v-theme-primary));
+}
+
+/* ---------- 操作区 ---------- */
+.video-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.video-actions__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.video-actions__like {
+  display: inline-flex;
+  align-items: center;
+  background-color: rgba(var(--v-theme-on-surface), 0.04);
+}
+
+.video-actions__channel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.video-actions__author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.video-actions__author-name {
+  min-width: 0;
+  line-height: 1.25;
+}
+
+/* ---------- 简介 ---------- */
+.video-desc {
+  margin-top: 12px;
+}
+
+.video-desc__text {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  line-height: 1.6;
+}
+
+.video-desc__text--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* ---------- 侧边栏 ---------- */
+.video-side {
+  align-self: flex-start;
+}
+
+.video-side__title {
+  margin: 0 0 8px;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.video-side__item {
+  position: relative;
+  margin-bottom: 8px;
+}
+
+.video-side__hot {
   position: absolute;
+  top: 6px;
+  left: 6px;
   z-index: 1;
 }
 
-.top-0 {
-  top: 0;
-}
+@media (max-width: 600px) {
+  .video-page__container {
+    padding: 8px 12px 24px;
+  }
 
-.start-0 {
-  left: 0;
+  .video-actions__channel {
+    margin-inline-start: 0;
+  }
+
+  .video-head__title {
+    font-size: 1.125rem;
+  }
 }
 </style>

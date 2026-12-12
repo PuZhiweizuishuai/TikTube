@@ -40,8 +40,17 @@ public class PollEntity {
      */
     private Integer status;
 
+    /** 0 单选，1 多选 */
+    private Integer selectionMode;
+
+    /** 多选时最多可选数量；单选固定 1 */
+    private Integer maxChoices;
+
+    /** 0 结果直接可见，1 投票后可见 */
+    private Integer resultVisibility;
+
     /**
-     * 结束时间（毫秒时间戳，null 表示不限）
+     * 结束时间（毫秒时间戳，null 或 0 表示不限）
      */
     private Long endTime;
 

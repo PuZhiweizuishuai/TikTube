@@ -1,12 +1,15 @@
 package com.buguagaoshu.tiktube.service;
 
-import com.buguagaoshu.tiktube.vo.CommentWithUserVo;
+import com.buguagaoshu.tiktube.dto.PollSettingDto;
 import com.buguagaoshu.tiktube.vo.PollView;
 
 import java.util.List;
 
 /**
- * 评论投票
+ * 投票服务（只支持稿件级投票）
+ *
+ * <p>投票统一挂在稿件上（{@code poll.comment_id = 0}）。评论级投票已下线：
+ * 评论区不再提供发起入口，接口也不再受理，避免同一话题的投票散落在评论里。
  *
  * @author Pu Zhiwei {@literal puzhiweipuzhiwei@foxmail.com}
  * @date 2026-12-11
@@ -14,24 +17,25 @@ import java.util.List;
 public interface PollService {
 
     /**
-     * 给一批评论补上投票信息（一次批量查询，不做循环单查）
+     * 在稿件上发起投票。稿件详情页与「文本投稿时附带投票」共用这一入口，
+     * 只有稿件作者或管理员可发起，一个稿件最多一个。
      *
-     * @param comments 评论列表，直接回填 poll 字段
-     * @param userId   当前登录用户 ID，未登录传 null（用于标记已投选项）
+     * @param admin 当前请求者是否管理员（管理员可以给别人的稿件发起）
      */
-    void fillPolls(List<CommentWithUserVo> comments, Long userId);
+    PollView createArticlePoll(Long articleId, PollSettingDto setting, long userId, boolean admin);
 
     /**
-     * 发起投票（投票挂在自己发的一级评论上）
+     * 投票：单选传 1 个选项，多选传 1~maxChoices 个。一人一票，投出后不可改。
      *
-     * @return 成功返回投票视图，失败返回 null
+     * @return 投票后的最新视图；参数非法/已投过/已截止返回 null
      */
-    PollView createPoll(Long commentId, String question, List<String> options, long userId);
+    PollView vote(Long pollId, List<Long> optionIds, long userId);
 
     /**
-     * 投票
+     * 稿件上的投票（游客可查看，但结果按 resultVisibility 由服务端决定是否清零）。
      *
-     * @return 投票后的最新视图；参数非法/无权/重复投票返回 null
+     * @param userId 当前登录用户，未登录传 null
+     * @return 投票视图；稿件没有投票时返回 null
      */
-    PollView vote(Long pollId, Long optionId, long userId);
+    PollView getArticlePoll(Long articleId, Long userId);
 }

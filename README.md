@@ -84,9 +84,11 @@ Bilibili：<a href="https://www.bilibili.com/video/BV1AV59z5ESV" target="_blank"
 
 **Run Environment: Java25, Node 20+, Maven 3.9+，MySQL 8.0+**
 
-Creating a database with `tik_tube.sql`, Configuring Database Addresses
+Create the database and configure the database address; the schema is migrated automatically by Flyway on startup (scripts live in `TikTube/src/main/resources/db/migration`)
 
-For an existing older database, apply the incremental scripts in the `SQL_upgrade` directory to upgrade the schema
+A fresh database runs the `V1` schema script and seeds the default categories; an existing database is baselined at `V1` on first startup, so only later incremental scripts are applied
+
+Add a new `V{n}__description.sql` for future schema changes and never edit an applied migration; historical upgrade notes remain in the `SQL_upgrade` directory
 
 If you have a Redis service, you can enable Redis caching by setting the `open-redis` option to `true` in `application.yml`. In this case, the system will use Redis for caching.  
 

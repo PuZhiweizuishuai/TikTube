@@ -25,7 +25,7 @@ public interface PlayRecordingService extends IService<PlayRecordingEntity> {
 
     /**
      * 记录一次播放：写入缓冲，由定时任务批量 upsert 落库，请求线程不同步写数据库。
-     * 同一 (用户, 稿件, 分P) 在缓冲窗口内只保留最新一次上报。
+     * 同一 (用户, 稿件) 只保留一条历史记录，多 P 稿件换 P 观看时覆盖最后观看的分 P 与进度。
      *
      * @param videoTime 观看进度（秒），null 表示只刷新观看时间、不覆盖已记录的进度
      * */

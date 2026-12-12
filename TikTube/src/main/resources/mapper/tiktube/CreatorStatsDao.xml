@@ -8,7 +8,7 @@
     1. 只统计未删除稿件 article.status = 0，删除稿件的数据不计入任何图表。
     2. 「累计值」直接取 article 表的计数列。
     3. 「区间新增」按事件表的 create_time 落桶：
-         播放   play_recording.update_time（用户 × 分P 唯一一条 → 观看人数去重）
+         播放   play_recording.update_time（用户 × 稿件 唯一一条 → 观看人数去重）
          点赞   like_table.create_time     （type = 0 表示稿件，1 是评论）
          评论   comment.create_time       （status = 0 正常）
          收藏   favorites_table.create_time

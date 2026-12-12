@@ -161,7 +161,7 @@
                 {{ periodText }}
                 <v-tooltip
                   location="top"
-                  text="观看按「用户 × 分P」去重统计，与稿件页的播放次数口径不同；其余指标为事件真实新增量"
+                  text="观看按「用户 × 稿件」去重统计，与稿件页的播放次数口径不同；其余指标为事件真实新增量"
                   max-width="280"
                 >
                   <template #activator="{ props }">
@@ -620,7 +620,7 @@ const KPI_DEFS = [
     key: 'view',
     label: '累计播放',
     value: 'viewCount',
-    tip: '累计值取稿件播放次数；今日 / 7 日按「用户 × 分P」去重，口径不同',
+    tip: '累计值取稿件播放次数；今日 / 7 日按「用户 × 稿件」去重，口径不同',
   },
   { key: 'like', label: '累计点赞', value: 'likeCount' },
   { key: 'comment', label: '累计评论', value: 'commentCount' },

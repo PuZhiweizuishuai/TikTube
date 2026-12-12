@@ -43,6 +43,11 @@ public class FileTableEntity {
     private String fileOriginalName;
 
     /**
+     * 分 P 自定义标题（播放列表显示名）；为空时前端回退到原始文件名
+     */
+    private String title;
+
+    /**
      * 新的文件名
      */
     private String fileNewName;

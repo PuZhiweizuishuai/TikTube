@@ -117,9 +117,11 @@
 
 **运行环境: Java25, Node 20+, Maven 3.9+， MySQL 8.0+**
 
-使用 tik_tube.sql 创建数据库，配置数据库地址
+创建数据库并配置数据库地址即可，表结构由 Flyway 在启动时自动迁移（脚本位于 `TikTube/src/main/resources/db/migration`）
 
-已有旧版数据库时，可按 `SQL_upgrade` 目录中的升级脚本增量升级表结构
+全新数据库会自动执行 `V1` 建表脚本并写入默认分区；已有数据的旧库首次启动以 `V1` 为基线跳过建表，只执行之后的增量脚本
+
+后续修改表结构请新增 `V{n}__说明.sql`，已执行过的迁移脚本不要再修改；更早版本的历史升级记录仍保留在 `SQL_upgrade` 目录
 
 如果你有 Reids 服务，可以通过设置 `application.yml` 中 `open-redis` 选项为 true，此时系统将使用 Redis 缓存
 

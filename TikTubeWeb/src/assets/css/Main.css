@@ -232,6 +232,23 @@ html[data-theme='dark'] ::-webkit-scrollbar-thumb {
   border-color: var(--border-color);
 }
 
+/* ---------- 玻璃质感卡片（liquid glass） ----------
+   Vuetify 的 outlined 卡片是透明背景，深色模式下会直接露出 #0F0F0F 的页面底色，
+   看起来就是一块纯黑。这里给需要「浮起」的卡片一层带渐变的表面 + 细描边 + 轻模糊，
+   浅色 / 深色两套主题共用同一份规则（颜色全部取自主题变量）。 */
+.v-card.app-glass-card {
+  /* 半透明表面 + 背景模糊才有玻璃感，纯不透明底色会让 backdrop-filter 失效 */
+  background-color: rgba(var(--v-theme-surface), 0.78);
+  background-image: linear-gradient(
+    160deg,
+    rgba(var(--v-theme-on-surface), 0.06),
+    rgba(var(--v-theme-on-surface), 0.01)
+  );
+  border: thin solid rgba(var(--v-theme-on-surface), 0.09);
+  backdrop-filter: blur(16px) saturate(1.2);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+
 /* ---------- 通用文本截断 ---------- */
 .title-wrap {
   white-space: normal;

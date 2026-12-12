@@ -70,9 +70,9 @@ public class CommentWithUserVo {
     private Integer isTop;
 
     /**
-     * 该评论上挂的投票（无投票时为 null）
+     * 评论状态【0 正常，-1 审核中】；开启评论审核时作者能看到自己待审的评论，前端据此显示「审核中」
      */
-    private PollView poll;
+    private Integer status;
 
 
     /**

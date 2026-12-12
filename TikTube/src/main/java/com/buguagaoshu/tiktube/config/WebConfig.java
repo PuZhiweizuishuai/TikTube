@@ -101,7 +101,11 @@ public class WebConfig implements WebMvcConfigurer {
                     "/api/favorites/label/public/**",
                     "/api/upload/file/**",
                     "/api/upload/**/oss/**",
-                    "/api/comment/**"
+                    "/api/comment/**",
+                    // 投票的查询对游客开放（要看结果/选项），写入由 PollController 自己判断登录态；
+                    // @提及联想与解析都是纯读，游客渲染评论里的 @链接也要用
+                    "/api/poll/**",
+                    "/api/mentions/**"
                 );
 
         registry.addInterceptor(adminInterceptor)

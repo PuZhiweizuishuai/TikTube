@@ -55,15 +55,9 @@ public class ExamineService {
                 log.info("管理员 {} 审核通过了ID为: {} 的评论！", JwtUtil.getUserId(request), entity.getId());
                 entity.setStatus(TypeCode.NORMAL);
                 commentService.updateById(entity);
-                // 审核通过后在发送消息
-                ArticleEntity article = articleService.getById(entity.getArticleId());
-                // fatherComment = this.getById(commentVo.getParentCommentId());
-                CommentEntity fatherComment = null;
-                if (entity.getType().equals(CommentType.SECOND_COMMENT)) {
-                    fatherComment = commentService.getById(entity.getParentCommentId());
-                }
-                // 通知发送
-                commentService.send(entity, fatherComment, article);
+                // 审核通过后统一发「回复通知 + @提及通知」。
+                // 此前这里只调用了 send()，@提及通知在所有开启评论审核的站点上都不会发出。
+                commentService.notifyWhenVisible(entity.getId());
             }
         }
         return ReturnCodeEnum.SUCCESS;

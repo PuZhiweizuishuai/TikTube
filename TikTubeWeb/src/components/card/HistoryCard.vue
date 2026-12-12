@@ -2,10 +2,7 @@
   <v-card class="mb-4 history-card" variant="flat" :elevation="0" :hover="true">
     <v-row no-gutters>
       <v-col cols="12" sm="4" md="3" class="pa-2">
-        <router-link
-          :to="`/video/${video.articleEntity.id}?seek=${video.playRecordingEntity.videoTime}`"
-          class="text-decoration-none"
-        >
+        <router-link :to="watchUrl" class="text-decoration-none">
           <v-img
             :src="video.articleEntity.imgUrl"
             :aspect-ratio="16 / 9"
@@ -19,7 +16,7 @@
                 size="small"
                 class="mb-1 mr-1 bg-black-transparent"
               >
-                {{ TimeUtil.timeCover(videoInfo.articleEntity.duration) }}
+                {{ TimeUtil.timeCover(video.partDuration || video.articleEntity.duration) }}
               </v-chip>
 
               <v-progress-linear
@@ -35,16 +32,22 @@
 
       <v-col cols="12" sm="8" md="9" class="pa-3">
         <div class="d-flex flex-column h-100">
-          <router-link
-            :to="`/video/${video.articleEntity.id}?seek=${video.playRecordingEntity.videoTime}`"
-            class="text-decoration-none"
-          >
+          <router-link :to="watchUrl" class="text-decoration-none">
             <div class="text-h6 text-truncate-2 mb-1 text-black">
               {{ video.articleEntity.title }}
             </div>
           </router-link>
 
           <div class="text-body-2 text-medium-emphasis mb-1">
+            <v-chip
+              v-if="partLabel"
+              size="x-small"
+              color="primary"
+              variant="tonal"
+              class="me-2"
+            >
+              {{ partLabel }}
+            </v-chip>
             <v-icon size="small" icon="mdi-timer-outline" class="mr-1"></v-icon>
             <strong>观看到：{{ TimeUtil.timeCover(video.playRecordingEntity.videoTime) }}</strong>
             <span class="mx-2">|</span>
@@ -82,15 +85,39 @@ export default {
   data() {
     return {
       TimeUtil,
-      videoInfo: this.video,
     }
   },
   computed: {
+    /** 多 P 稿件显示 P 号；单 P 或分 P 已被删除时为空 */
+    partLabel() {
+      const { partNumber, partCount } = this.video
+      if (!partNumber || !partCount || partCount <= 1) return ''
+      return `P${partNumber}`
+    },
+    /**
+     * 历史记录跳转链接：?p= 定位最后观看的分 P，?seek= 定位该分 P 的进度。
+     * 分 P 已删除时只能回落到稿件首页，进度也不再带（进度属于那个分 P）
+     */
+    watchUrl() {
+      const record = this.video.playRecordingEntity || {}
+      const params = new URLSearchParams()
+      if (this.video.partNumber) {
+        params.set('p', this.video.partNumber)
+        if (record.videoTime) {
+          params.set('seek', Math.floor(record.videoTime))
+        }
+      }
+      const query = params.toString()
+      return `/video/${this.video.articleEntity.id}${query ? '?' + query : ''}`
+    },
     getLengthPercent() {
-      if (!this.video?.playRecordingEntity?.videoTime || !this.video?.articleEntity?.duration) {
+      const videoTime = this.video?.playRecordingEntity?.videoTime
+      // 稿件时长是多 P 的总和，进度条必须按当前分 P 的时长算
+      const duration = this.video?.partDuration || this.video?.articleEntity?.duration
+      if (!videoTime || !duration) {
         return 0
       }
-      return (this.video.playRecordingEntity.videoTime / this.video.articleEntity.duration) * 100
+      return Math.min((videoTime / duration) * 100, 100)
     },
   },
   methods: {

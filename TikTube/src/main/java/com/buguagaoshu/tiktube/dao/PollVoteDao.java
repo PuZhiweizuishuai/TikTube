@@ -28,8 +28,17 @@ public interface PollVoteDao extends BaseMapper<PollVoteEntity> {
             "</script>")
     List<Map<String, Object>> countByOption(@Param("pollId") Long pollId);
 
+    /** 批量按投票+选项统计票数，评论列表一次性补齐，避免循环单查 */
+    @Select("<script>" +
+            "SELECT poll_id AS pollId, option_id AS optionId, COUNT(*) AS cnt FROM poll_vote " +
+            "WHERE poll_id IN " +
+            "<foreach collection='pollIds' item='pid' open='(' separator=',' close=')'>#{pid}</foreach>" +
+            " GROUP BY poll_id, option_id" +
+            "</script>")
+    List<Map<String, Object>> countByOptionBatch(@Param("pollIds") Collection<Long> pollIds);
+
     /**
-     * 批量查当前用户在一批投票里的投票记录
+     * 批量查当前用户在一批投票里的选项票。多选时一个 poll 会返回多条。
      */
     @Select("<script>" +
             "SELECT * FROM poll_vote WHERE user_id = #{userId} AND poll_id IN " +

@@ -14,7 +14,7 @@
 
       <v-divider />
       <v-row>
-        <v-col v-for="item in videoList" :key="item.id" cols="12">
+        <v-col v-for="item in videoList" :key="item.playRecordingEntity.id" cols="12">
           <HistoryCard :video="item" />
         </v-col>
       </v-row>

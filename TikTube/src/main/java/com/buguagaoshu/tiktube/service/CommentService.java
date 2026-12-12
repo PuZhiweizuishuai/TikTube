@@ -77,5 +77,17 @@ public interface CommentService extends IService<CommentEntity> {
      * @param articleEntity 所属稿件
      */
     void notifyMentions(CommentEntity commentEntity, ArticleEntity articleEntity);
+
+    /**
+     * 评论「变得可见」时的统一通知入口：发送回复通知 + @提及通知。
+     *
+     * <p>评论是否需要审核由站点设置决定，因此通知触发点有三个：
+     * 免审核直接入库、管理员审核通过、AI 审核通过。三者都走这里，
+     * 避免某条分支漏发（此前管理员审核只补发了回复通知，@提及永远发不出来）。
+     * 方法内部只处理 status 为正常的评论，状态迁移本身保证不会重复通知。
+     *
+     * @param commentId 已落库的评论 ID
+     */
+    void notifyWhenVisible(long commentId);
 }
 

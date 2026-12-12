@@ -146,7 +146,7 @@ export function useCommentList(options = {}) {
           return {
             ok: true,
             code: 2002,
-            message: '评论成功，待管理员审核通过后，其他观众即可看见你的评论！',
+            message: '评论已提交，审核通过后即可看见；被 @ 的用户届时也会收到通知',
             data: created,
           }
         }

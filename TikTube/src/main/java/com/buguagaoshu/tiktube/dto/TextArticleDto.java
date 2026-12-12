@@ -1,6 +1,7 @@
 package com.buguagaoshu.tiktube.dto;
 
 import com.buguagaoshu.tiktube.entity.ArticleTextEntity;
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -43,4 +44,11 @@ public class TextArticleDto implements ArticleDraft {
     @Size(max = 3)
     @NotNull(message = "正文不能为空")
     private List<ArticleTextEntity> textList;
+
+    /**
+     * 文本稿件发布时可顺带创建投票（可选）。视频稿件不走这里，
+     * 仍由作者在详情页用 /api/poll/article 发起。
+     */
+    @Valid
+    private PollSettingDto poll;
 }

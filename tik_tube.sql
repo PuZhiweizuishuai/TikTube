@@ -112,22 +112,26 @@ CREATE TABLE `comment`  (
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
--- Table structure for poll（评论投票）
+-- Table structure for poll（稿件 / 评论投票）
+-- comment_id = 0 表示投票挂在稿件本身，非 0 表示挂在一级评论上
 -- ----------------------------
 DROP TABLE IF EXISTS `poll`;
 CREATE TABLE `poll`  (
   `id` bigint NOT NULL AUTO_INCREMENT,
-  `comment_id` bigint NOT NULL COMMENT '发起投票的一级评论ID（投票挂在评论上，随评论一起展示）',
+  `comment_id` bigint NOT NULL DEFAULT 0 COMMENT '投票挂载的评论ID；0 表示挂在稿件本身',
   `article_id` bigint NOT NULL COMMENT '所属稿件ID',
   `user_id` bigint NOT NULL COMMENT '发起人ID',
   `question` varchar(255) NOT NULL COMMENT '投票问题',
   `status` int NOT NULL DEFAULT 0 COMMENT '【0 进行中， 1 已结束】',
-  `end_time` bigint NULL DEFAULT NULL COMMENT '结束时间（毫秒时间戳，NULL 表示不限）',
+  `selection_mode` tinyint NOT NULL DEFAULT 0 COMMENT '0 单选，1 多选',
+  `max_choices` int NOT NULL DEFAULT 1 COMMENT '多选时最多可选数量；单选固定 1',
+  `result_visibility` tinyint NOT NULL DEFAULT 0 COMMENT '0 结果直接可见，1 投票后可见',
+  `end_time` bigint NULL DEFAULT NULL COMMENT '结束时间（毫秒时间戳，NULL/0 表示不限）',
   `create_time` bigint NOT NULL COMMENT '创建时间（毫秒时间戳）',
   PRIMARY KEY (`id`) USING BTREE,
-  UNIQUE INDEX `uk_poll_comment`(`comment_id`) USING BTREE,
+  UNIQUE INDEX `uk_poll_target`(`article_id`, `comment_id`) USING BTREE,
   INDEX `idx_poll_article`(`article_id`) USING BTREE
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '评论投票' ROW_FORMAT = DYNAMIC;
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '投票（稿件/评论）' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for poll_option（投票选项）
@@ -143,20 +147,34 @@ CREATE TABLE `poll_option`  (
 ) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '投票选项' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
--- Table structure for poll_vote（投票记录）
+-- Table structure for poll_ballot（投票选票，一人一票）
+-- ----------------------------
+DROP TABLE IF EXISTS `poll_ballot`;
+CREATE TABLE `poll_ballot`  (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `poll_id` bigint NOT NULL COMMENT '所属投票ID',
+  `user_id` bigint NOT NULL COMMENT '投票人ID',
+  `create_time` bigint NOT NULL COMMENT '投票时间（毫秒时间戳）',
+  PRIMARY KEY (`id`) USING BTREE,
+  UNIQUE INDEX `uk_poll_ballot_user`(`poll_id`, `user_id`) USING BTREE
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '投票选票（一人一票）' ROW_FORMAT = DYNAMIC;
+
+-- Table structure for poll_vote（选项票，多选时一张选票对应多条）
 -- ----------------------------
 DROP TABLE IF EXISTS `poll_vote`;
 CREATE TABLE `poll_vote`  (
   `id` bigint NOT NULL AUTO_INCREMENT,
+  `ballot_id` bigint NOT NULL COMMENT '所属选票ID',
   `poll_id` bigint NOT NULL COMMENT '所属投票ID',
   `option_id` bigint NOT NULL COMMENT '选择的选项ID',
   `user_id` bigint NOT NULL COMMENT '投票人ID',
   `create_time` bigint NOT NULL COMMENT '投票时间（毫秒时间戳）',
   PRIMARY KEY (`id`) USING BTREE,
-  -- 一人一票：同一投票下同一用户只能有一条记录
-  UNIQUE INDEX `uk_poll_vote_user`(`poll_id`, `user_id`) USING BTREE,
+  -- 一张选票下同一个选项只能出现一次
+  UNIQUE INDEX `uk_poll_vote_ballot_option`(`ballot_id`, `option_id`) USING BTREE,
+  INDEX `idx_poll_vote_poll_user`(`poll_id`, `user_id`) USING BTREE,
   INDEX `idx_poll_vote_option`(`option_id`) USING BTREE
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '投票记录' ROW_FORMAT = DYNAMIC;
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '投票选项票' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for danmaku
@@ -396,16 +414,16 @@ CREATE TABLE `play_recording`  (
   `user_id` bigint NOT NULL COMMENT '用户ID',
   `create_time` bigint NOT NULL COMMENT '创建时间（毫秒时间戳）',
   `update_time` bigint NOT NULL COMMENT '更新时间（毫秒时间戳）',
-  `video_id` bigint NOT NULL COMMENT '视频ID（分P文件ID）',
+  `video_id` bigint NOT NULL COMMENT '最后观看的分P文件ID',
   `ua` varchar(999) NULL DEFAULT NULL COMMENT '浏览器UA',
   PRIMARY KEY (`id`) USING BTREE,
-  -- 用户 x 稿件 x 分P 唯一：播放记录落库走 INSERT ... ON DUPLICATE KEY UPDATE，靠这个约束去重
-  UNIQUE INDEX `uk_play_user_article_video`(`user_id`, `article_id`, `video_id`) USING BTREE,
+  -- 用户 x 稿件 唯一：历史记录里一个稿件只有一条，重复观看只更新分P/进度/update_time
+  UNIQUE INDEX `uk_play_user_article`(`user_id`, `article_id`) USING BTREE,
   -- 创作中心按天统计观看人数：(稿件, 更新时间)，前缀同时覆盖按稿件查询
   INDEX `idx_play_article_update`(`article_id`, `update_time`) USING BTREE,
   -- 管理后台概览按天统计全站观看人数：按更新时间范围扫描
   INDEX `idx_play_update_time`(`update_time`) USING BTREE
-) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '播放记录（用户 x 分P 唯一，作为观看人数去重依据）' ROW_FORMAT = DYNAMIC;
+) ENGINE = InnoDB CHARACTER SET = utf8mb4 COLLATE = utf8mb4_general_ci COMMENT = '播放记录（用户 x 稿件 唯一，作为观看人数去重依据）' ROW_FORMAT = DYNAMIC;
 
 -- ----------------------------
 -- Table structure for user

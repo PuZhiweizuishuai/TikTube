@@ -47,7 +47,27 @@ public class PlayRecordingServiceImpl extends ServiceImpl<PlayRecordingDao, Play
 
     @Override
     public void saveHistory(FileTableEntity file, Long userId, String ua, Double videoTime) {
-        playRecordBuffer.record(file.getArticleId(), file.getId(), userId, videoTime, ua);
+        // 未登录观看时播放 key 里的用户 ID 是 -1，不记历史，避免写出 user_id 非正数的脏行
+        if (userId == null || userId <= 0) {
+            return;
+        }
+        playRecordBuffer.record(file.getArticleId(), file.getId(), userId,
+                sanitizeVideoTime(videoTime, file.getDuration()), ua);
+    }
+
+    /**
+     * 进度只接受有限非负值，并按分 P 时长封顶。
+     * 进度来自客户端上报，NaN / Infinity / 负数写进 double 列会让整批 upsert 失败，
+     * 而失败的批次会被并回缓冲无限重试，一条脏上报就能拖垮所有用户的历史记录写入
+     */
+    private Double sanitizeVideoTime(Double videoTime, Double duration) {
+        if (videoTime == null || !Double.isFinite(videoTime) || videoTime < 0) {
+            return null;
+        }
+        if (duration != null && duration > 0 && videoTime > duration) {
+            return duration;
+        }
+        return videoTime;
     }
 
     @Override

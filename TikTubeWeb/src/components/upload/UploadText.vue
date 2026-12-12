@@ -135,6 +135,36 @@
       ></v-combobox>
     </UploadSectionCard>
 
+    <!-- 投票设置：仅文本稿件支持在发布时一并创建；视频稿件仍在详情页由作者发起 -->
+    <UploadSectionCard
+      v-if="editCode === -1"
+      class="mb-4"
+      icon="mdi-poll"
+      title="投票设置（可选）"
+      hint="发布时可同时创建投票，支持单选/多选、截止时间与结果可见性；不添加也可在发布后到详情页发起"
+      :done="!enablePoll || pollValid"
+    >
+      <template #actions>
+        <v-switch
+          v-model="enablePoll"
+          label="添加投票"
+          color="primary"
+          density="compact"
+          hide-details
+          class="flex-shrink-0"
+        />
+      </template>
+      <PollComposer
+        v-if="enablePoll"
+        ref="pollComposer"
+        v-model="pollSetting"
+        @update:valid="pollValid = $event"
+      />
+      <div v-else class="text-caption text-medium-emphasis">
+        未启用投票，稿件将按普通文本稿件发布。
+      </div>
+    </UploadSectionCard>
+
     <UploadSubmitBar
       :missing="missingLabels"
       :ready="isFormValid"
@@ -154,6 +184,8 @@ import AppSnackbar from '@/components/common/AppSnackbar.vue'
 import UploadSectionCard from '@/components/upload/UploadSectionCard.vue'
 import CoverUploadPanel from '@/components/upload/CoverUploadPanel.vue'
 import UploadSubmitBar from '@/components/upload/UploadSubmitBar.vue'
+import PollComposer from '@/components/card/PollComposer.vue'
+import { defaultPollSetting } from '@/utils/poll'
 import { useMessage } from '@/composables/useMessage'
 import {
   loadDraft,
@@ -170,6 +202,7 @@ export default {
     UploadSectionCard,
     CoverUploadPanel,
     UploadSubmitBar,
+    PollComposer,
   },
   emits: ['checklist'],
   setup() {
@@ -214,6 +247,10 @@ export default {
       nowCategory: {},
       isSubmitting: false,
       editCode: -1,
+      /** 发布时附带创建投票（仅文本稿件、仅新建态） */
+      enablePoll: false,
+      pollSetting: defaultPollSetting(),
+      pollValid: true,
       /** 草稿写入防抖计时器 */
       draftTimer: null
     }
@@ -272,6 +309,16 @@ export default {
         this.scheduleDraftSave()
       },
     },
+    // 投票配置也要进草稿，刷新页面不丢
+    pollSetting: {
+      deep: true,
+      handler() {
+        this.scheduleDraftSave()
+      },
+    },
+    enablePoll() {
+      this.scheduleDraftSave()
+    },
   },
   created() {
     this.getCategory()
@@ -318,6 +365,10 @@ export default {
       this.article.category = typeof draft.category === 'number' ? draft.category : -1
       this.selectedMainCategory = draft.selectedMainCategory || null
       this.selectedSubCategory = draft.selectedSubCategory || null
+      this.enablePoll = !!draft.enablePoll
+      this.pollSetting = draft.poll
+        ? { ...defaultPollSetting(), ...draft.poll }
+        : defaultPollSetting()
       if (draft.selectedMainCategory) {
         // 主分区选择后加载子分区列表（分区数据来自 getCategory，可能还没回来，
         // 这里只是设置选择值，子分区列表加载后再回填 selectedSubCategory 已由上面赋值覆盖）
@@ -358,6 +409,9 @@ export default {
         category: this.article.category,
         selectedMainCategory: this.selectedMainCategory,
         selectedSubCategory: this.selectedSubCategory,
+        enablePoll: this.enablePoll,
+        // 投票配置不含敏感信息；截止时间是绝对时间戳，恢复后若已过期会由 PollComposer 提示
+        poll: this.enablePoll ? this.pollSetting : null,
         segments: this.articleSegments.map((seg) => ({
           uid: seg.uid,
           type: seg.type,
@@ -520,6 +574,19 @@ export default {
       if (this.article.tag.length > 6) {
         this.showErrorMessage('标签不能超过6个')
         return
+      }
+
+      // 文本稿件新建态：启用投票时先校验，再把配置随稿件一起提交。
+      // 后端在同一个事务里创建稿件与投票，任一步失败整体回滚，不会出现半成品。
+      if (this.editCode === -1 && this.enablePoll) {
+        const setting = this.$refs.pollComposer?.validate?.()
+        if (!setting) {
+          this.showErrorMessage('请完善投票设置后再提交')
+          return
+        }
+        this.article.poll = setting
+      } else {
+        delete this.article.poll
       }
 
       this.isSubmitting = true

@@ -1,16 +1,46 @@
 <template>
-  <div :id="idName" />
+  <div :id="idName" ref="holderRef" />
+  <MentionSuggest
+    :open="mentionOpen"
+    :items="mentionItems"
+    :active="mentionActive"
+    :position="mentionPosition"
+    :loading="mentionLoading"
+    @select="pickMention"
+    @update:active="setMentionActive"
+  />
 </template>
   
   <script>
 import Vditor from 'vditor'
 import 'vditor/dist/index.css'
+import { getCurrentInstance, ref, shallowRef } from 'vue'
+import MentionSuggest from '@/components/common/MentionSuggest.vue'
 import { useVditorTheme } from '@/composables/useVditorTheme'
+import { useVditorMention } from '@/composables/useVditorMention'
+import { useUserStore } from '@/stores/userStore'
 
 export default {
   name: 'VditorComponents',
+  components: { MentionSuggest },
+  // 根节点是 fragment（编辑器容器 + @联想浮层），不声明 emits 时父组件的
+  // @vditor-input / @after 会留在 $attrs 里无法自动继承，Vue 会报
+  // "Extraneous non-emits event listeners" 警告
+  emits: ['vditor-input', 'after'],
   setup() {
-    return { vditorTheme: useVditorTheme() }
+    const instance = getCurrentInstance()
+    const userStore = useUserStore()
+    const holderRef = ref(null)
+    // Vditor 实例不能被 Vue 深度代理，用 shallowRef
+    const editorRef = shallowRef(null)
+    const mention = useVditorMention({
+      getHolder: () => holderRef.value,
+      getEditor: () => editorRef.value,
+      onInsert: (value) => instance.proxy.$emit('vditor-input', value),
+      // 未登录用户不能在输入框使用 @ 功能（后端 suggest 接口同样拒绝未登录）
+      isAllowed: () => userStore.isLogin,
+    })
+    return { holderRef, editorRef, ...mention, vditorTheme: useVditorTheme() }
   },
   props: {
     idname: {
@@ -125,6 +155,9 @@ export default {
       },
     }
   },
+  beforeUnmount() {
+    this.unbindMention()
+  },
   mounted() {
     this.contentEditor = new Vditor(this.idName, {
       theme: this.vditorTheme.themeName.value,
@@ -191,9 +224,12 @@ export default {
         // setTheme 依赖 vditor 内部实例，只有 after 之后才存在
         this.vditorTheme.bind(this.contentEditor)
         this.contentEditor.setValue(this.markdownStr)
+        // 编辑器 DOM 就绪后再绑定 @用户 联想
+        this.editorRef = this.contentEditor
+        this.bindMention()
         this.$emit('after', true)
       },
-      blur: (input) => {
+      blur: () => {
         this.$emit('vditor-input', this.contentEditor.getValue())
       },
     })

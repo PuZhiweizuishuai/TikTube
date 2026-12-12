@@ -161,7 +161,13 @@ export default {
 </script>
 
 <style>
+/* 播放器按 16:9 撑满所在列，同时不超过一屏，避免宽屏下把下方的稿件信息挤出首屏 */
 #artRef {
-  height: 80vh; /* 视口高度的80%作为最大高度 */
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: calc(100vh - var(--app-header-height) - 140px);
+  background-color: #000;
+  border-radius: var(--app-radius-md);
+  overflow: hidden;
 }
 </style>

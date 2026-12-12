@@ -8,19 +8,20 @@
       label-file-processing-aborted="视频上传被取消"
       label-tap-to-retry="尝试重试"
       label-file-processing-complete="视频上传成功！"
-      :allow-multiple="false"
+      :allow-multiple="true"
+      :max-files="100"
       accepted-file-types="video/*, .flv, .mkv"
       :server="server"
       :files="myFiles"
       @init="handleFilePondInit"
       @processfile="onProcessFile"
       @addfile="handleFileAdded"
-      :instant-upload="false"
+      :instant-upload="true"
     />
-    <!-- :instant-upload="false" 关闭立即上传到服务器，点文件上的确认按钮才开始 -->
+    <!-- 多 P：选中即上传，每个文件上传成功后由父组件的分 P 列表接管展示 -->
     <div class="video-dropzone__hint text-caption text-medium-emphasis mt-2">
-      支持 MP4 / FLV / MKV，单个文件；大文件自动分片，断网后重新选择同一文件可续传，
-      上传完成后再填写下方信息
+      支持 MP4 / FLV / MKV，可一次选择多个文件作为分 P；大文件自动分片，
+      断网后重新选择同一文件可续传
     </div>
   </div>
 </template>
@@ -53,36 +54,36 @@ export default {
   components: {
     FilePond,
   },
-  emits: ['video', 'file-selected'],
+  emits: ['video', 'file-selected', 'progress'],
   data() {
     return {
       myFiles: [],
-      /** 最近一次上传的后端响应信封，processfile 时转发给父组件 */
-      lastResult: null,
       userId: 0,
       // FilePond 自定义 process：自己实现「分片 → 并发上传 → 秒传 → 续传 → 合并」，
       // 不再走 FilePond 默认的单请求上传（超大文件一次 POST 一失败即全量重传）
       server: {
         process: (fieldName, file, metadata, load, error, progress, abort) => {
+          // 用原始 File 反查 FilePond 的文件 id，父组件靠它把「上传结果」对回「分 P 占位」
+          const fileId = this.resolveFileId(file)
           const handle = uploadVideoFile(file, {
             userId: this.userId,
             onProgress: (loaded, total) => {
               progress(true, loaded, total)
+              this.$emit('progress', { fileId, loaded, total })
             },
           })
           handle.promise
             .then((json) => {
-              this.lastResult = json
+              this.results.set(fileId, json)
               if (json.status === 200) {
                 // load 的入参会存为 serverId，这里只作完成标记用
                 load(json.data && json.data[0] ? String(json.data[0].id) : 'done')
               } else {
-                this.lastResult = json
                 error(json.message || '上传失败，请重试')
               }
             })
             .catch((err) => {
-              this.lastResult = { status: 500, message: (err && err.message) || '上传失败' }
+              this.results.set(fileId, { status: 500, message: (err && err.message) || '上传失败' })
               error((err && err.message) || '上传失败')
             })
           // FilePond 取消时调用它
@@ -97,6 +98,10 @@ export default {
     }
   },
   created() {
+    /** 原始 File → FilePond 文件 id */
+    this.fileIds = new Map()
+    /** FilePond 文件 id → 上传结果信封 */
+    this.results = new Map()
     // 续传记录按用户隔离，避免同浏览器多账号串号
     try {
       const store = useUserStore()
@@ -108,30 +113,68 @@ export default {
   methods: {
     handleFilePondInit() {
       this.myFiles = []
-      this.lastResult = null
       console.log('FilePond has initialized')
       // FilePond instance methods are available on `this.$refs.pond`
     },
+    /** 原始 File → FilePond 文件 id；addfile 早于 process 时也能兜底查到 */
+    resolveFileId(file) {
+      const known = this.fileIds.get(file)
+      if (known !== undefined) return known
+      const pond = this.$refs.pond
+      if (!pond) return null
+      const matched = pond.getFiles().find((item) => item.file === file)
+      return matched ? matched.id : null
+    },
+    /** 供父组件取消某个仍在排队 / 上传中的文件 */
+    cancelFile(fileId) {
+      if (fileId === null || fileId === undefined) return
+      const pond = this.$refs.pond
+      if (!pond) return
+      const item = pond.getFiles().find((file) => file.id === fileId)
+      if (item) {
+        pond.removeFile(item)
+      }
+    },
     /**
      * processfile：上传成功 / 失败都会触发。
-     * 成功时把后端响应信封转给父组件（{status, data:[FileTableEntity]}，
-     * 父组件按 type===0 取视频记录）；失败时也带出错误文案方便提示。
+     * 成功后把后端响应信封（{status, data:[FileTableEntity]}）连同文件 id 交给父组件，
+     * 并把该项从 FilePond 移出——分 P 列表由父组件统一渲染，避免两处重复展示。
      */
-    onProcessFile(error) {
+    onProcessFile(error, file) {
+      const fileId = file ? file.id : null
+      const result = fileId === null ? null : this.results.get(fileId) || null
+      if (fileId !== null) this.results.delete(fileId)
       if (error) {
-        // lastResult 已带错误信息；兜底用 FilePond 的错误体
-        const message =
-          (this.lastResult && this.lastResult.message) || error.body || '上传出现异常，请重试！'
-        this.$emit('video', { status: 500, message })
+        // result 已带错误信息；兜底用 FilePond 的错误体
+        const message = (result && result.message) || error.body || '上传出现异常，请重试！'
+        this.$emit('video', { status: 500, message, fileId })
         return
       }
-      this.$emit('video', this.lastResult || { status: 500, message: '上传结果丢失，请重试' })
+      this.$emit('video', { ...(result || { status: 500, message: '上传结果丢失，请重试' }), fileId })
+      const pond = this.$refs.pond
+      if (pond) {
+        // 延迟到本次事件回调之后，避免在 FilePond 处理流程中改列表
+        setTimeout(() => {
+          try {
+            pond.removeFile(file)
+          } catch {
+            // 组件已卸载时忽略
+          }
+        }, 0)
+      }
     },
     handleFileAdded(error, file) {
-      if (!error) {
-        // 文件被添加时，向父组件发送文件信
-        this.$emit('file-selected', file)
+      if (error) return
+      const raw = file.file
+      if (raw instanceof File) {
+        this.fileIds.set(raw, file.id)
       }
+      // 文件被添加时，向父组件发送文件信息，父组件据此先占一个分 P 位
+      this.$emit('file-selected', {
+        fileId: file.id,
+        file: raw instanceof File ? raw : null,
+        name: file.filename || (raw && raw.name) || '',
+      })
     },
   },
 }

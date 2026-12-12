@@ -11,7 +11,6 @@ import com.buguagaoshu.tiktube.model.CustomPage;
 import com.buguagaoshu.tiktube.pipe.AiExaminePipe;
 import com.buguagaoshu.tiktube.service.ArticleService;
 import com.buguagaoshu.tiktube.service.NotificationService;
-import com.buguagaoshu.tiktube.service.PollService;
 import com.buguagaoshu.tiktube.service.UserService;
 import com.buguagaoshu.tiktube.utils.*;
 import com.buguagaoshu.tiktube.vo.CommentVo;
@@ -26,8 +25,6 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
@@ -66,14 +63,8 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
      */
     private final LikeTableDao likeTableDao;
 
-    /** 评论上的投票（填充与发起）；用 Service 而不是 DAO 是为了复用投票视图组装逻辑 */
-    private final PollService pollService;
-
-    /** @提及：@用户名（用户名长度后端校验 3~50，这里收 2~30 个中英文/数字/下划线/短横线） */
-    private static final Pattern MENTION_PATTERN =
-            Pattern.compile("@([A-Za-z0-9_\\u4e00-\\u9fa5-]{2,30})");
-    /** 一条评论最多通知 5 个人，避免刷屏与批量骚扰 */
-    private static final int MAX_MENTIONS_PER_COMMENT = 5;
+    /** 单个稿件最多置顶的评论数（对齐 Community 的口径，避免整页都是置顶） */
+    private static final int MAX_TOP_COMMENTS = 3;
 
     @Autowired
     public CommentServiceImpl(ArticleService articleService,
@@ -82,8 +73,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
                               WebConfigCache webConfigCache,
                               CountRecorder countRecorder,
                               IpUtil ipUtil, AiExaminePipe aiExaminePipe,
-                              LikeTableDao likeTableDao,
-                              PollService pollService) {
+                              LikeTableDao likeTableDao) {
         this.articleService = articleService;
         this.userService = userService;
         this.notificationService = notificationService;
@@ -92,7 +82,6 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
         this.ipUtil = ipUtil;
         this.aiExaminePipe = aiExaminePipe;
         this.likeTableDao = likeTableDao;
-        this.pollService = pollService;
     }
 
 
@@ -195,9 +184,8 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
             // 保存评论
             this.save(commentEntity);
             countRecorder.recordArticleComment(articleEntity.getId(), 1L);
-            send(commentEntity, fatherComment, articleEntity);
-            // @提及通知：与回复通知一起，只在评论真正可见时发出
-            notifyMentions(commentEntity, articleEntity);
+            // 免审核时评论此刻已可见，走统一入口发回复通知 + @提及通知
+            notifyWhenVisible(commentEntity.getId());
             return commentEntity;
         }
     }
@@ -228,7 +216,8 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
                     articleEntity.getId(),
                     // 发送出的评论ID
                     commentEntity.getId(),
-                    "你在稿件《" + articleEntity.getTitle() + "》下的评论：" + MyStringUtils.extractString(fatherComment.getComment(), 50) + "收到新回复了",
+                    "你在稿件《" + articleEntity.getTitle() + "》下的评论：" +
+                            (fatherComment == null ? "" : MyStringUtils.extractString(fatherComment.getComment(), 50)) + "收到新回复了",
                     "",
                     commentEntity.getComment(),
                     NotificationType.REPLY_COMMENT
@@ -253,17 +242,24 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
         if (article == null) {
             return null;
         }
-        boolean admin = false;
-        Claims claims = JwtUtil.getUser(request);
-        if (claims != null) {
-            admin = RoleTypeEnum.ADMIN.getRole()
-                    .equals(claims.get(WebConstant.ROLE_KEY, String.class));
-        }
+        // /api/comment/** 对游客放行，LoginInterceptor 不会把角色写进 session，
+        // 所以两条路都要看：session（已登录且经过拦截器）与 token 本身
+        boolean admin = isAdmin(request);
         // 只有稿件作者或管理员可以置顶
         if (!admin && (article.getUserId() == null || !article.getUserId().equals(userId))) {
             return null;
         }
         int next = comment.getIsTop() != null && comment.getIsTop() == 1 ? 0 : 1;
+        if (next == 1) {
+            Long topped = this.count(new QueryWrapper<CommentEntity>()
+                    .eq("article_id", comment.getArticleId())
+                    .eq("type", CommentType.FIRST_COMMENT)
+                    .eq("is_top", 1)
+                    .eq("status", ArticleStatusEnum.NORMAL.getCode()));
+            if (topped != null && topped >= MAX_TOP_COMMENTS) {
+                return null;
+            }
+        }
         CommentEntity update = new CommentEntity();
         update.setId(id);
         update.setIsTop(next);
@@ -273,22 +269,35 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
     }
 
     @Override
+    public void notifyWhenVisible(long commentId) {
+        CommentEntity comment = this.getById(commentId);
+        if (comment == null || comment.getStatus() == null || comment.getStatus() != TypeCode.NORMAL) {
+            // 还在审核 / 已删除：此时发通知会提前剧透，等审核通过再走这里
+            return;
+        }
+        ArticleEntity article = articleService.getById(comment.getArticleId());
+        if (article == null) {
+            return;
+        }
+        CommentEntity fatherComment = null;
+        if (comment.getType() != null && comment.getType() == CommentType.SECOND_COMMENT) {
+            fatherComment = this.getById(comment.getParentCommentId());
+        }
+        send(comment, fatherComment, article);
+        notifyMentions(comment, article);
+    }
+
+    @Override
     public void notifyMentions(CommentEntity commentEntity, ArticleEntity articleEntity) {
-        String text = commentEntity.getComment();
-        if (text == null || text.isEmpty() || text.indexOf('@') < 0) {
-            return;
-        }
-        Matcher matcher = MENTION_PATTERN.matcher(text);
-        Set<String> names = new LinkedHashSet<>();
-        while (matcher.find() && names.size() < MAX_MENTIONS_PER_COMMENT) {
-            names.add(matcher.group(1));
-        }
-        if (names.isEmpty()) {
-            return;
-        }
+        // 用统一规则解析（排除邮箱片段、去重、扫描有上限），前后端与联想接口共用同一套口径
+        Set<String> names = MentionUtil.extractNames(commentEntity.getComment());
+        int sent = 0;
         for (String name : names) {
+            if (sent >= MentionUtil.MAX_NOTIFY) {
+                break;
+            }
             UserEntity mentioned = userService.getOne(
-                    new QueryWrapper<UserEntity>().eq("username", name));
+                    new QueryWrapper<UserEntity>().eq("username", name).last("LIMIT 1"));
             if (mentioned == null || mentioned.getId() == null) {
                 continue;
             }
@@ -308,6 +317,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
                             MyStringUtils.extractString(commentEntity.getComment(), 100),
                     NotificationType.MENTION
             );
+            sent++;
         }
     }
 
@@ -316,7 +326,17 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
         QueryWrapper<CommentEntity> wrapper = new QueryWrapper<>();
         wrapper.eq("article_id", articleId);
         wrapper.eq("type", type);
-        wrapper.eq("status", ArticleStatusEnum.NORMAL.getCode());
+        // 正常评论所有人可见；开启评论审核时，作者本人还要能看到自己「审核中」的评论，
+        // 否则刚发完评论一刷新就消失，也就没法在这条一级评论上发起投票或置顶
+        if (userId != null && userId > 0) {
+            // 嵌套条件必须用 or(Consumer)：写成 .or().and(Consumer) 时 or() 会被紧随的
+            // and(Consumer) 覆盖，最终拼出 (status = 0 AND (status = -1 AND user_id = ?))，
+            // 两个状态互斥 → 登录用户永远查不到任何评论（游客走 else 分支所以正常）
+            wrapper.and(w -> w.eq("status", ArticleStatusEnum.NORMAL.getCode())
+                    .or(pending -> pending.eq("status", TypeCode.EXAM).eq("user_id", userId)));
+        } else {
+            wrapper.eq("status", ArticleStatusEnum.NORMAL.getCode());
+        }
         if (type == CommentType.SECOND_COMMENT) {
             wrapper.eq("comment_id", fatherId);
         }
@@ -366,9 +386,6 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
             commentWithUserVoList.add(commentWithUserVo);
 
         }
-
-        // 一级评论上可能挂着投票，批量补齐（一次查库，不做循环单查）
-        pollService.fillPolls(commentWithUserVoList, userId);
 
         return new PageUtils(commentWithUserVoList, page.getTotal(), page.getSize(), page.getCurrent());
     }
@@ -451,6 +468,17 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
     public void addCount(String col, long commentId, long count) {
         // col 会被拼进 update 语句，只允许计数列白名单
         this.baseMapper.addCount(SQLFilter.checkedCountColumn(col), commentId, count);
+    }
+
+    /** 当前请求是否是管理员：session 里有角色就优先用，否则解析 token */
+    private boolean isAdmin(HttpServletRequest request) {
+        Object sessionRole = request.getSession().getAttribute(WebConstant.ROLE_KEY);
+        if (RoleTypeEnum.ADMIN.getRole().equals(sessionRole)) {
+            return true;
+        }
+        Claims claims = JwtUtil.getUser(request);
+        return claims != null
+                && RoleTypeEnum.ADMIN.getRole().equals(claims.get(WebConstant.ROLE_KEY, String.class));
     }
 
     /**

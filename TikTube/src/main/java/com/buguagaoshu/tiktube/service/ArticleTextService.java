@@ -19,6 +19,7 @@ import com.buguagaoshu.tiktube.utils.IpUtil;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
 import com.buguagaoshu.tiktube.utils.MarkdownUtils;
 import com.buguagaoshu.tiktube.vo.ArticleViewData;
+import com.buguagaoshu.tiktube.vo.PollView;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,6 +28,7 @@ import org.springframework.beans.BeanUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -64,6 +66,9 @@ public class ArticleTextService extends ServiceImpl<ArticleTextDao, ArticleTextE
     /** 列表富化（作者信息 + 分类） */
     private final ArticleViewEnricher articleViewEnricher;
 
+    /** 文本稿件发布时可附带创建投票 */
+    private final PollService pollService;
+
     @Autowired
     public ArticleTextService(ArticleService articleService,
                               CategoryCache categoryCache,
@@ -77,7 +82,8 @@ public class ArticleTextService extends ServiceImpl<ArticleTextDao, ArticleTextE
                               ArticleVisibilityResolver visibilityResolver,
                               CurrentUserResolver currentUserResolver,
                               ArticleEntityFactory articleEntityFactory,
-                              ArticleViewEnricher articleViewEnricher) {
+                              ArticleViewEnricher articleViewEnricher,
+                              PollService pollService) {
         this.articleService = articleService;
         this.categoryCache = categoryCache;
         this.webConfigCache = webConfigCache;
@@ -91,6 +97,7 @@ public class ArticleTextService extends ServiceImpl<ArticleTextDao, ArticleTextE
         this.currentUserResolver = currentUserResolver;
         this.articleEntityFactory = articleEntityFactory;
         this.articleViewEnricher = articleViewEnricher;
+        this.pollService = pollService;
     }
 
 
@@ -220,6 +227,19 @@ public class ArticleTextService extends ServiceImpl<ArticleTextDao, ArticleTextE
 
         // 关联封面文件，否则它一直是未引用的临时文件，会被定时任务删掉
         attachCoverFile(articleEntity.getId(), articleEntity.getImgUrl(), userId);
+
+        // 文本稿件支持「发布时顺带创建投票」。视频稿件不走这里，仍由作者在详情页发起。
+        // createArticlePoll 与本次 saveText 在同一个事务里；失败时整体回滚，
+        // 不会出现「稿件发出去了但投票没建」的半成品状态。
+        if (textArticleDto.getPoll() != null) {
+            PollView created = pollService.createArticlePoll(
+                    articleEntity.getId(), textArticleDto.getPoll(), userId,
+                    currentUserResolver.isAdmin(request));
+            if (created == null) {
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+                return ReturnCodeEnum.DATA_VALID_EXCEPTION;
+            }
+        }
 
         return ReturnCodeEnum.SUCCESS;
     }

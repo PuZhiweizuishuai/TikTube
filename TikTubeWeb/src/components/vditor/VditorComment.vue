@@ -1,14 +1,43 @@
 <template>
-  <div :id="idName"/>
+  <div :id="idName" ref="holderRef" />
+  <MentionSuggest
+    :open="mentionOpen"
+    :items="mentionItems"
+    :active="mentionActive"
+    :position="mentionPosition"
+    :loading="mentionLoading"
+    @select="pickMention"
+    @update:active="setMentionActive"
+  />
 </template>
   
 <script>
 import Vditor from 'vditor'
 import 'vditor/dist/index.css'
+import { getCurrentInstance, ref, shallowRef } from 'vue'
+import MentionSuggest from '@/components/common/MentionSuggest.vue'
 import { useVditorTheme } from '@/composables/useVditorTheme'
+import { useVditorMention } from '@/composables/useVditorMention'
+import { useUserStore } from '@/stores/userStore'
 export default {
+  components: { MentionSuggest },
+  // 根节点是 fragment（编辑器容器 + @联想浮层），不声明 emits 时父组件的
+  // @vditor-input 会留在 $attrs 里无法自动继承，Vue 会报
+  // "Extraneous non-emits event listeners" 警告
+  emits: ['vditor-input'],
   setup() {
-    return { vditorTheme: useVditorTheme() }
+    const instance = getCurrentInstance()
+    const userStore = useUserStore()
+    const holderRef = ref(null)
+    const editorRef = shallowRef(null)
+    const mention = useVditorMention({
+      getHolder: () => holderRef.value,
+      getEditor: () => editorRef.value,
+      onInsert: (value) => instance.proxy.$emit('vditor-input', value),
+      // 未登录用户不能在输入框使用 @ 功能
+      isAllowed: () => userStore.isLogin,
+    })
+    return { holderRef, editorRef, ...mention, vditorTheme: useVditorTheme() }
   },
   props: {
     placeholder: {
@@ -90,6 +119,9 @@ export default {
       },
     }
   },
+  beforeUnmount() {
+    this.unbindMention()
+  },
   mounted() {
     this.newVditor()
   },
@@ -169,6 +201,9 @@ export default {
           // 编辑器初始化完成后的回调
           this.editorReady = true
           this.vditorTheme.bind(this.contentEditor)
+          // 编辑器 DOM 就绪后再绑定 @用户 联想
+          this.editorRef = this.contentEditor
+          this.bindMention()
 
           // 如果有待设置的值，设置它
           if (this.pendingValue !== null && this.pendingValue !== undefined) {

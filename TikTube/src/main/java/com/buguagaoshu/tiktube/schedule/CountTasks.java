@@ -186,7 +186,8 @@ public class CountTasks {
     }
 
     /**
-     * 播放记录落库：缓冲里每个 (用户, 稿件, 分P) 只剩最新一条，幂等 upsert 后失败整批并回缓冲
+     * 播放记录落库：缓冲里每个 (用户, 稿件) 只剩最新一条（含最后观看的分 P 与进度），
+     * 幂等 upsert 后失败整批并回缓冲
      */
     private void flushPlayRecords() {
         List<PlayRecordingEntity> snapshot = playRecordBuffer.drain();

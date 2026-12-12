@@ -1,270 +1,298 @@
 <template>
-  <div>
-    <v-container fluid>
-      <!-- 添加 Snackbar 组件 -->
-      <v-snackbar v-model="snackbar.show" :color="snackbar.color" :timeout="2000" location="top">
-        {{ snackbar.text }}
-      </v-snackbar>
-    </v-container>
+  <div class="text-page">
+    <v-snackbar v-model="snackbar.show" :color="snackbar.color" :timeout="2000" location="top">
+      {{ snackbar.text }}
+    </v-snackbar>
 
-    <!-- 文本稿件详情 -->
-    <v-container v-if="textData != null" style="padding-top: 0px">
-      <v-row>
-        <v-col :cols="colsWidth">
-          <!-- 文本标题 -->
-          <v-card flat class="px-4 pt-3 pb-2">
-            <!-- 分区标签：参考 YouTube，标题上方点击进入分区页 -->
+    <v-container class="text-page__container" fluid>
+      <!-- 加载态：避免白屏闪一下 -->
+      <div v-if="textData == null" class="text-page__loading">
+        <v-skeleton-loader type="heading, text, text, image, text, text" rounded="lg" />
+      </div>
+
+      <!--
+        两栏：左正文 / 右目录（与播放页同一套 YouTube 栅格，lg 8 : 4）
+        小屏时右栏整块隐去，目录改用正文上方的折叠面板，避免目录被推到评论区之后
+      -->
+      <v-row v-else class="text-page__row">
+        <v-col cols="12" lg="8">
+          <!-- 标题与元信息 -->
+          <header class="text-head">
             <router-link
               v-if="textData.childrenCategory"
               :to="`/v/${textData.childrenCategory.id}`"
-              class="text-category-pill text-decoration-none d-inline-flex align-center mb-2"
+              class="text-head__pill text-decoration-none"
             >
-              <v-icon icon="mdi-tag-outline" size="16" class="me-1" />
+              <v-icon icon="mdi-tag-outline" size="15" class="me-1" />
               {{ categoryText }}
             </router-link>
 
-            <v-card-title class="text-h5 px-0">
-              {{ textData.title }}
-            </v-card-title>
+            <h1 class="text-head__title">{{ textData.title }}</h1>
 
-            <!-- 文本交互工具栏 -->
-            <v-card-actions class="px-0 py-2">
-              <div class="d-flex flex-wrap align-center w-100">
-                <div class="d-flex flex-wrap">
-                  <v-btn
-                    prepend-icon="mdi-thumb-up"
-                    :variant="isLiked ? 'flat' : 'tonal'"
-                    color="primary"
-                    @click="likeText"
-                    class="ma-1"
-                  >
-                    {{ textData.likeCount }}
-                  </v-btn>
-                  <v-btn
-                    prepend-icon="mdi-thumb-down"
-                    :variant="isDisliked ? 'flat' : 'tonal'"
-                    color="error"
-                    @click="dislikeText"
-                    class="ma-1"
-                  >
-                    {{ textData.dislikeCount }}
-                  </v-btn>
-                  <v-btn
-                    prepend-icon="mdi-share"
-                    variant="tonal"
-                    @click="shareDialog = true"
-                    class="ma-1"
-                  >
-                    分享
-                  </v-btn>
-                  <v-btn
-                    prepend-icon="mdi-content-save"
-                    color="orange-lighten-2"
-                    :variant="isFavorited ? 'flat' : 'tonal'"
-                    @click="favoritesClick"
-                    class="ma-1"
-                  >
-                    <span v-if="isFavorited">取消收藏</span>
-                    <span v-else>收藏</span>
-                  </v-btn>
-                </div>
-
-                <v-spacer class="d-none d-sm-block"></v-spacer>
-
-                <div class="d-flex flex-wrap mt-2 mt-sm-0">
-                  <v-chip variant="outlined" color="orange-lighten-2" class="ma-1">
-                    {{ textData.favoriteCount }} 次收藏
-                  </v-chip>
-                  <v-chip variant="outlined" color="blue" class="ma-1">
-                    {{ textData.viewCount }} 次查看
-                  </v-chip>
-                </div>
-              </div>
-            </v-card-actions>
-
-            <!-- 发布信息与举报 -->
-            <v-card-subtitle class="px-0 py-2">
-              <template v-if="textData.childrenCategory">
-                分区：
-                <router-link
-                  v-if="textData.childrenCategory.fatherId !== 0"
-                  :to="`/v/${textData.fatherCategory.id}`"
-                  class="category-link text-decoration-none"
-                >
-                  {{ textData.fatherCategory.name }}
-                </router-link>
-                <span v-if="textData.childrenCategory.fatherId !== 0">/</span>
-                <router-link
-                  :to="`/v/${textData.childrenCategory.id}`"
-                  class="category-link text-decoration-none"
-                >
-                  {{ textData.childrenCategory.name }}
-                </router-link>
-                &nbsp;&nbsp;&nbsp;&nbsp;
+            <div class="text-head__meta">
+              <span>{{ formatCount(textData.viewCount) }} 次阅读</span>
+              <span class="text-head__dot">·</span>
+              <span>{{ TimeUtil.renderTime(textData.createTime) }}</span>
+              <template v-if="readingMinutes">
+                <span class="text-head__dot">·</span>
+                <span>约 {{ readingMinutes }} 分钟读完</span>
               </template>
-              发布于：
-              {{ TimeUtil.renderTime(textData.createTime) }}
-
               <v-btn
-                class="ml-2"
-                color="red"
                 size="small"
                 variant="text"
+                color="error"
+                class="ms-auto"
+                prepend-icon="mdi-flag-outline"
                 @click="showReportDialog = true"
               >
                 举报
               </v-btn>
-            </v-card-subtitle>
+            </div>
+          </header>
 
-            <v-divider class="my-2"></v-divider>
+          <!-- 操作区：左侧互动按钮，右侧作者信息（与播放页保持同一套布局） -->
+          <div class="text-actions">
+            <div class="text-actions__group">
+              <v-sheet class="text-actions__like" rounded="pill" border>
+                <v-btn
+                  variant="text"
+                  size="small"
+                  :color="isLiked ? 'primary' : undefined"
+                  :prepend-icon="isLiked ? 'mdi-thumb-up' : 'mdi-thumb-up-outline'"
+                  @click="likeText"
+                >
+                  {{ formatCount(textData.likeCount) }}
+                </v-btn>
+                <v-divider vertical inset />
+                <v-btn
+                  variant="text"
+                  size="small"
+                  :color="isDisliked ? 'error' : undefined"
+                  :prepend-icon="isDisliked ? 'mdi-thumb-down' : 'mdi-thumb-down-outline'"
+                  @click="dislikeText"
+                >
+                  {{ formatCount(textData.dislikeCount) }}
+                </v-btn>
+              </v-sheet>
+
+              <v-btn
+                variant="tonal"
+                rounded="pill"
+                size="small"
+                prepend-icon="mdi-share-variant"
+                @click="shareDialog = true"
+              >
+                分享
+              </v-btn>
+
+              <v-btn
+                variant="tonal"
+                rounded="pill"
+                size="small"
+                :color="isFavorited ? 'orange-lighten-2' : undefined"
+                :prepend-icon="isFavorited ? 'mdi-bookmark-check' : 'mdi-bookmark-outline'"
+                @click="favoritesClick"
+              >
+                {{ isFavorited ? '已收藏' : '收藏' }}
+                {{ formatCount(textData.favoriteCount) }}
+              </v-btn>
+            </div>
+
+            <div class="text-actions__channel">
+              <router-link
+                :to="`/user/${textData.userId}`"
+                class="text-actions__author text-decoration-none"
+              >
+                <v-avatar size="40" color="surface-variant">
+                  <v-img
+                    v-if="textData.avatarUrl"
+                    :src="textData.avatarUrl"
+                    :alt="textData.username"
+                    cover
+                  />
+                  <v-icon v-else size="22">mdi-account-circle-outline</v-icon>
+                </v-avatar>
+                <div class="text-actions__author-name">
+                  <div class="text-body-2 font-weight-medium">{{ textData.username }}</div>
+                  <div class="text-caption text-medium-emphasis">
+                    {{ formatCount(textData.fansCount) }} 粉丝
+                  </div>
+                </div>
+              </router-link>
+
+              <v-btn
+                v-if="!isSelf"
+                rounded="pill"
+                size="small"
+                :variant="isFollowed ? 'tonal' : 'flat'"
+                :color="isFollowed ? undefined : 'primary'"
+                @click="toggleFollow"
+              >
+                {{ isFollowed ? '已关注' : '关注' }}
+              </v-btn>
+            </div>
+          </div>
+
+          <!-- 小屏目录：正文上方的折叠面板（宽屏走右栏目录） -->
+          <v-card
+            v-if="!isLargeScreen && headings.length"
+            class="text-toc-card app-glass-card"
+            variant="flat"
+            rounded="lg"
+          >
+            <v-expansion-panels flat variant="accordion">
+              <v-expansion-panel>
+                <v-expansion-panel-title class="text-body-2">
+                  <v-icon icon="mdi-format-list-bulleted" size="18" class="me-2" />
+                  目录（{{ headings.length }} 节）
+                </v-expansion-panel-title>
+                <v-expansion-panel-text>
+                  <ArticleToc :headings="headings" :offset="88" />
+                </v-expansion-panel-text>
+              </v-expansion-panel>
+            </v-expansion-panels>
           </v-card>
 
-          <!-- 文本内容显示区域 -->
-          <v-card class="my-2" variant="elevated">
+          <!-- 正文：简介 + 正文段落 + 标签收在同一张卡里，读起来像一篇文章 -->
+          <v-card class="text-content" rounded="lg">
+            <div v-if="textData.describes" class="text-content__desc">
+              <p
+                class="text-desc"
+                :class="{ 'text-desc--clamp': !descExpanded && canExpandDesc }"
+              >
+                {{ textData.describes }}
+              </p>
+              <v-btn
+                v-if="canExpandDesc"
+                size="x-small"
+                variant="text"
+                class="mt-1 px-0"
+                @click="descExpanded = !descExpanded"
+              >
+                {{ descExpanded ? '收起' : '展开' }}
+              </v-btn>
+            </div>
 
-            <v-card-text>
-              <!-- 循环展示所有段落内容 -->
-              <div v-for="(segment, index) in textData.text" :key="index" class="mb-6">
-                <!-- 如果有多个段落，显示段落标题 -->
-                <!-- <div v-if="textData.text.length > 1" class="text-subtitle-1 font-weight-medium mb-2">
-                  第 {{ index + 1 }} 段
-                </div> -->
-                
-                <!-- 根据文本类型显示不同内容 -->
-                <div v-if="segment.type === 0 || segment.content">
-                  <ShowMarkdown :markdown="segment.content" :speech="false" :anchor="index + 1" />
-                </div>
-                <div v-else-if="segment.type === 1" class="text-center py-4">
-                  <v-icon size="large" color="warning" class="mb-2">mdi-comment-alert</v-icon>
-                  <p class="text-h6">回复后可见</p>
-                  <p class="text-body-2 text-grey">评论本文章后即可查看全部内容</p>
-                </div>
-                <div v-else-if="segment.type === 2" class="text-center py-4">
-                  <v-icon size="large" color="warning" class="mb-2">mdi-lock</v-icon>
-                  <p class="text-h6">密码保护</p>
-                  <p class="text-body-2 text-grey mb-4">此内容已被作者加密，请输入密码查看</p>
+            <v-divider v-if="textData.describes" />
 
-                  <v-form @submit.prevent="checkPassword(segment, index)">
-                    <v-row justify="center">
-                      <v-col cols="12" sm="8" md="6">
-                        <v-text-field
-                          v-model="passwordInputs[index]"
-                          label="请输入密码"
-                          variant="outlined"
-                          :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
-                          :type="showPassword ? 'text' : 'password'"
-                          @click:append-inner="showPassword = !showPassword"
-                        ></v-text-field>
-                      </v-col>
-                    </v-row>
-                    <v-btn color="primary" type="submit" class="mt-2">确认</v-btn>
+            <div ref="bodyEl" class="text-content__body">
+              <div v-for="(segment, index) in textData.text" :key="index">
+                <ShowMarkdown
+                  v-if="segment.type === 0 || segment.content"
+                  :markdown="segment.content"
+                  :speech="false"
+                  :anchor="index + 1"
+                  @rendered="collectHeadings"
+                />
+
+                <!-- 回复后可见 -->
+                <div v-else-if="segment.type === 1" class="text-locked">
+                  <v-icon size="40" color="warning" class="mb-2">mdi-comment-alert-outline</v-icon>
+                  <p class="text-subtitle-1 font-weight-medium mb-1">回复后可见</p>
+                  <p class="text-body-2 text-medium-emphasis mb-0">评论本文章后即可查看全部内容</p>
+                </div>
+
+                <!-- 密码保护 -->
+                <div v-else-if="segment.type === 2" class="text-locked">
+                  <v-icon size="40" color="warning" class="mb-2">mdi-lock-outline</v-icon>
+                  <p class="text-subtitle-1 font-weight-medium mb-1">密码保护</p>
+                  <p class="text-body-2 text-medium-emphasis mb-3">
+                    此内容已被作者加密，请输入密码查看
+                  </p>
+                  <v-form class="text-locked__form" @submit.prevent="checkPassword(segment, index)">
+                    <v-text-field
+                      v-model="passwordInputs[index]"
+                      label="请输入密码"
+                      variant="outlined"
+                      density="comfortable"
+                      hide-details
+                      :append-inner-icon="showPassword ? 'mdi-eye-off' : 'mdi-eye'"
+                      :type="showPassword ? 'text' : 'password'"
+                      @click:append-inner="showPassword = !showPassword"
+                    ></v-text-field>
+                    <v-btn color="primary" type="submit" class="mt-3">确认</v-btn>
                   </v-form>
                 </div>
-                <div v-else class="text-center py-4">
-                  <v-icon size="large" color="error" class="mb-2">mdi-alert-circle</v-icon>
-                  <p class="text-body-1">内容不可用</p>
+
+                <div v-else class="text-locked">
+                  <v-icon size="40" color="error" class="mb-2">mdi-alert-circle-outline</v-icon>
+                  <p class="text-body-1 mb-0">内容不可用</p>
                 </div>
-                
-                <!-- 如果有多个段落且不是最后一个，添加分隔线 -->
-                <v-divider v-if="textData.text.length > 1 && index < textData.text.length - 1" class="my-4"></v-divider>
+
+                <v-divider
+                  v-if="textData.text.length > 1 && index < textData.text.length - 1"
+                  class="my-6"
+                ></v-divider>
               </div>
-            </v-card-text>
-          </v-card>
+            </div>
 
-          <!-- 用户信息和文本描述集成 -->
-          <v-card class="my-2" variant="elevated">
-            <v-row no-gutters>
-              <!-- 左侧用户信息 -->
-              <v-col cols="12" sm="auto" class="pa-2">
-                <div class="d-flex align-center">
-                  <router-link :to="`/user/${textData.userId}`">
-                    <v-avatar size="48" class="mr-2">
-                      <v-img :src="textData.avatarUrl" alt="用户头像"></v-img>
-                    </v-avatar>
-                  </router-link>
-                  <div>
-                    <router-link :to="`/user/${textData.userId}`" class="text-decoration-none">
-                      <div class="text-subtitle-1 font-weight-bold">{{ textData.username }}</div>
-                    </router-link>
-                    <div class="text-caption text-grey">个性签名: {{ textData.introduction }}</div>
-                  </div>
-                  <v-spacer></v-spacer>
-                  <v-btn
-                    v-if="textData.userId !== userInfo.userData?.id"
-                    :color="isFollowed ? 'grey' : 'primary'"
-                    :variant="isFollowed ? 'flat' : 'outlined'"
-                    density="comfortable"
-                    class="ml-2"
-                    :prepend-icon="isFollowed ? 'mdi-account-check' : 'mdi-account-plus'"
-                    @click="toggleFollow"
-                  >
-                    {{ textData.fansCount }} {{ isFollowed ? '已关注' : '关注' }}
-                  </v-btn>
-                </div>
-              </v-col>
-            </v-row>
-
-            <v-divider></v-divider>
-
-            <!-- 文本描述 -->
-            <v-card-text class="py-2">
-              <div class="d-flex align-start">
-                <div class="text-body-2 text-desc">{{ textData.describes }}</div>
-              </div>
-            </v-card-text>
-
-            <!-- 标签 -->
-            <v-card-text class="pt-0 pb-2">
-              <v-chip-group>
+            <template v-if="tags.length">
+              <v-divider />
+              <div class="text-content__tags">
                 <v-chip
-                  v-for="item in textData.tag"
+                  v-for="item in tags"
                   :key="item"
                   size="small"
                   variant="flat"
                   color="primary"
                   density="comfortable"
-                  class="mr-1"
                 >
                   {{ item }}
                 </v-chip>
-              </v-chip-group>
-            </v-card-text>
+              </div>
+            </template>
           </v-card>
+
+          <!-- 稿件投票：作者/管理员可发起，观众一人一票 -->
+          <ArticlePoll class="mt-4" :article-id="id" :author-id="textData.userId" />
 
           <!-- 评论区 -->
           <Comment
+            class="mt-4"
             :article="id"
             :author-id="textData.userId"
             :typenum="1"
             :count="textData.commentCount"
           />
         </v-col>
+
+        <!-- 右栏：作者 / 目录 / TA 的其它文章 -->
+        <v-col v-if="isLargeScreen" cols="12" lg="4">
+          <TextSidePanel
+            :text="textData"
+            :headings="headings"
+            :related="related"
+            :is-followed="isFollowed"
+            :is-self="isSelf"
+            @toggle-follow="toggleFollow"
+          />
+        </v-col>
       </v-row>
-
-      <v-dialog v-model="showReportDialog" width="50vh">
-        <OpinionCard
-          :targetId="id"
-          :typeNum="0"
-          :target-title="textData.title"
-          :isReport="true"
-          @close="showReportDialog = false"
-          @success="handleReportSuccess"
-        />
-      </v-dialog>
-
-      <!-- 分享卡片弹窗 -->
-      <v-dialog max-width="600" v-model="shareDialog">
-        <ShareCard :article="textData" />
-      </v-dialog>
-
-      <!-- 收藏夹选择弹窗 -->
-      <FavoriteDialog
-        v-model="favoriteDialog"
-        :article-id="id"
-        @favorited="onFavorited"
-        @error="(msg) => showMessage(msg, 'error')"
-      />
     </v-container>
+
+    <v-dialog v-model="showReportDialog" width="50vh">
+      <OpinionCard
+        :targetId="id"
+        :typeNum="0"
+        :target-title="textData ? textData.title : ''"
+        :isReport="true"
+        @close="showReportDialog = false"
+        @success="handleReportSuccess"
+      />
+    </v-dialog>
+
+    <!-- 分享卡片弹窗 -->
+    <v-dialog max-width="600" v-model="shareDialog">
+      <ShareCard :article="textData" />
+    </v-dialog>
+
+    <!-- 收藏夹选择弹窗 -->
+    <FavoriteDialog
+      v-model="favoriteDialog"
+      :article-id="id"
+      @favorited="onFavorited"
+      @error="(msg) => showMessage(msg, 'error')"
+    />
   </div>
 </template>
 
@@ -274,9 +302,12 @@ import Comment from '@/views/comment/VideoComment.vue'
 import { useUserStore } from '@/stores/userStore'
 import ShareCard from '@/components/card/ShareCard.vue'
 import ShowMarkdown from '@/components/vditor/ShowMarkdown.vue'
-import Power from '@/utils/check-power'
 import OpinionCard from '@/components/card/OpinionCard.vue'
 import FavoriteDialog from '@/components/common/FavoriteDialog.vue'
+import ArticlePoll from '@/components/card/ArticlePoll.vue'
+import ArticleToc from '@/components/text/ArticleToc.vue'
+import TextSidePanel from '@/components/text/TextSidePanel.vue'
+import { formatCount } from '@/utils/format'
 
 export default {
   name: 'TextView',
@@ -286,16 +317,17 @@ export default {
     ShowMarkdown,
     OpinionCard,
     FavoriteDialog,
+    ArticlePoll,
+    ArticleToc,
+    TextSidePanel,
   },
   data() {
     return {
       TimeUtil,
       id: 0,
       textData: null,
-      textContent: null,  // 保留这个变量以兼容现有代码
+      textContent: null, // 保留这个变量以兼容现有代码
       passwordInputs: [], // 存储每个段落的密码输入
-      windowSize: {},
-      colsWidth: 12,
       isLiked: false,
       isDisliked: false,
       isFavorited: false,
@@ -311,6 +343,12 @@ export default {
       showReportDialog: false,
       password: '',
       showPassword: false,
+      /** 简介是否展开（超过两行才出现展开按钮） */
+      descExpanded: false,
+      /** 正文标题（右侧目录用），由 ShowMarkdown 渲染完成后从 DOM 收集 */
+      headings: [],
+      /** 同一作者的其它文章 */
+      related: [],
     }
   },
   computed: {
@@ -322,6 +360,38 @@ export default {
       const father = this.textData.fatherCategory
       return father && child.fatherId !== 0 ? `${father.name} / ${child.name}` : child.name
     },
+    /** 简介超过两行才需要「展开/收起」 */
+    canExpandDesc() {
+      const text = (this.textData && this.textData.describes) || ''
+      return text.length > 80
+    },
+    /** 宽屏才渲染右栏（小屏用正文上方的折叠目录代替） */
+    isLargeScreen() {
+      return this.$vuetify.display.lgAndUp
+    },
+    tags() {
+      const list = this.textData && this.textData.tag
+      return Array.isArray(list) ? list : []
+    },
+    isSelf() {
+      return Number(this.textData?.userId) === Number(this.userInfo.userData?.id)
+    },
+    /** 正文粗略字数：去掉图片语法与常见 Markdown 标记后按字符数算 */
+    textChars() {
+      const list = (this.textData && this.textData.text) || []
+      return list.reduce((total, segment) => {
+        if (!segment || !segment.content) return total
+        const plain = segment.content
+          .replace(/!\[[^\]]*\]\([^)]*\)/g, '')
+          .replace(/[\s#>*`~-]/g, '')
+        return total + plain.length
+      }, 0)
+    },
+    /** 阅读时长：按中文 400 字/分钟粗估，最短 1 分钟 */
+    readingMinutes() {
+      if (!this.textChars) return 0
+      return Math.max(1, Math.round(this.textChars / 400))
+    },
   },
   created() {
     window.scrollTo({
@@ -330,12 +400,9 @@ export default {
     })
     this.id = parseInt(this.$route.params.id)
     this.getTextInfo()
-    window.addEventListener('resize', this.onResize)
-  },
-  beforeUnmount() {
-    window.removeEventListener('resize', this.onResize)
   },
   methods: {
+    formatCount,
     handleReportSuccess() {
       // 处理举报成功的逻辑
     },
@@ -355,11 +422,42 @@ export default {
           this.checkDislike()
           this.checkFavorites()
           this.checkFollow()
+          this.loadRelated()
         } else {
           // 显示 404
           this.$router.push('/')
         }
       })
+    },
+    /**
+     * 从正文 DOM 收集标题，交给右侧目录。
+     * 正文由多段 Markdown 组成，每段渲染完成后都会触发一次，直接整篇重扫即可
+     * （标题数量很少，多次扫描的代价可以忽略）。
+     */
+    collectHeadings() {
+      const body = this.$refs.bodyEl
+      if (!body) return
+      const list = []
+      body.querySelectorAll('h1, h2, h3, h4, h5, h6').forEach((node) => {
+        const text = (node.textContent || '').trim()
+        // Vditor 给标题写了 id（vditorAnchor-xxx），没有 id 的标题无法定位，直接跳过
+        if (!node.id || !text) return
+        list.push({ id: node.id, text, level: Number(node.tagName.charAt(1)) || 1 })
+      })
+      this.headings = list
+    },
+    /** 右栏推荐：同一作者的其它文本稿件（type=2），去掉当前这篇 */
+    async loadRelated() {
+      const userId = this.textData && this.textData.userId
+      if (!userId) return
+      try {
+        const json = await this.httpGet(`/article/user/list/${userId}?type=2&page=1&limit=8`)
+        const list = (json && json.data && json.data.list) || []
+        this.related = list.filter((item) => Number(item.id) !== Number(this.id)).slice(0, 6)
+      } catch {
+        // 侧栏推荐失败不影响正文阅读
+        this.related = []
+      }
     },
     // 检查密码
     checkPassword(segment, index) {
@@ -573,32 +671,208 @@ export default {
 }
 </script>
 
-<style>
-.category-link {
-  color: #1867c0;
+<style scoped>
+/* 长文阅读：沿用播放页的两栏栅格，但整体比播放页窄一些，避免单行过长 */
+.text-page__container {
+  max-width: 1440px;
+  padding: 16px 24px 32px;
 }
 
-/* 标题上方的分区标签，YouTube 风格胶囊 */
-.text-category-pill {
+.text-page__row {
+  row-gap: 8px;
+}
+
+.text-page__loading {
+  max-width: 900px;
+}
+
+/* ---------- 标题与元信息 ---------- */
+.text-head__pill {
+  display: inline-flex;
+  align-items: center;
   padding: 4px 12px;
   border-radius: 999px;
   font-size: 0.8125rem;
   font-weight: 500;
   color: rgb(var(--v-theme-on-surface));
   background-color: rgb(var(--v-theme-surface-variant));
-  transition: opacity 0.15s ease;
+  transition: opacity var(--app-transition-fast) var(--app-easing);
 }
 
-.text-category-pill:hover {
+.text-head__pill:hover {
   opacity: 0.75;
 }
 
-/* 文本描述：长串无空格内容也要换行，不被 flex 撑破 */
-.text-desc {
+.text-head__title {
+  margin: 10px 0 0;
+  font-size: 1.5rem;
+  font-weight: 600;
+  line-height: 1.35;
+  color: rgb(var(--v-theme-on-surface));
+  word-break: break-word;
+}
+
+.text-head__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 6px;
+  font-size: 0.8125rem;
+  color: rgba(var(--v-theme-on-surface), var(--v-medium-emphasis-opacity));
+}
+
+.text-head__dot {
+  margin: 0 6px;
+}
+
+/* ---------- 操作区 ---------- */
+.text-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.text-actions__group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
   min-width: 0;
-  max-width: 100%;
-  white-space: normal;
-  word-break: break-all;
-  overflow-wrap: anywhere;
+}
+
+.text-actions__like {
+  display: inline-flex;
+  align-items: center;
+  background-color: rgba(var(--v-theme-on-surface), 0.04);
+}
+
+.text-actions__channel {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.text-actions__author {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  color: rgb(var(--v-theme-on-surface));
+}
+
+.text-actions__author-name {
+  min-width: 0;
+  line-height: 1.25;
+}
+
+/* ---------- 正文 ---------- */
+.text-toc-card {
+  margin-top: 12px;
+}
+
+.text-content {
+  margin-top: 16px;
+}
+
+/* 简介：正文卡顶部的引子，弱化背景，和正文用分隔线断开 */
+.text-content__desc {
+  padding: 16px 24px;
+  background-color: rgba(var(--v-theme-on-surface), 0.03);
+  border-radius: 12px 12px 0 0;
+}
+
+.text-desc {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: rgba(var(--v-theme-on-surface), var(--v-high-emphasis-opacity));
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.text-desc--clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* 正文铺满卡片可用宽度，两侧留白由 padding 控制（此前限了 780px，宽屏下两侧空一大截） */
+.text-content__body {
+  padding: 28px 24px;
+  font-size: 1rem;
+  line-height: 1.8;
+}
+
+/* 段落之间留出呼吸感，Markdown 自身的外边距不再叠一层 */
+.text-content__body :deep(.vditor-reset) {
+  font-size: 1rem;
+  line-height: 1.8;
+}
+
+.text-content__body :deep(.vditor-reset > *:first-child) {
+  margin-top: 0 !important;
+}
+
+.text-content__body :deep(.vditor-reset > *:last-child) {
+  margin-bottom: 0 !important;
+}
+
+/* 标题被目录点跳时要停在吸顶导航下方 */
+.text-content__body :deep(h1),
+.text-content__body :deep(h2),
+.text-content__body :deep(h3),
+.text-content__body :deep(h4),
+.text-content__body :deep(h5),
+.text-content__body :deep(h6) {
+  scroll-margin-top: calc(var(--app-header-height) + 16px);
+}
+
+.text-content__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 24px;
+}
+
+.text-locked {
+  padding: 32px 16px;
+  text-align: center;
+}
+
+.text-locked__form {
+  max-width: 360px;
+  margin-inline: auto;
+}
+
+@media (max-width: 960px) {
+  .text-page__container {
+    padding: 8px 12px 24px;
+  }
+
+  .text-head__title {
+    font-size: 1.25rem;
+  }
+
+  .text-actions__channel {
+    margin-inline-start: 0;
+  }
+
+  .text-content__desc {
+    padding: 14px 16px;
+  }
+
+  .text-content__body {
+    padding: 18px 16px;
+  }
+
+  .text-content__tags {
+    padding: 12px 16px;
+  }
 }
 </style>

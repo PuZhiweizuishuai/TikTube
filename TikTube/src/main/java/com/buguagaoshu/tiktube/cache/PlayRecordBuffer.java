@@ -15,8 +15,12 @@ import java.util.concurrent.atomic.AtomicReference;
  * 播放记录写缓冲
  * <p>
  * 播放鉴权挂在视频字节流接口上，一次观看会发出多个 Range 请求，原先每个请求都要同步
- * SELECT + 写库，所有观看请求还会在同一把全局锁上排队。这里把写入按 (用户, 稿件, 分P)
- * 合并进内存，只保留每个键的最新一次上报，由定时任务批量 upsert，请求线程不再触碰数据库。
+ * SELECT + 写库，所有观看请求还会在同一把全局锁上排队。这里把写入按 (用户, 稿件)
+ * 合并进内存，只保留每个键的最新一次上报（最后观看的分 P 与进度），由定时任务批量
+ * upsert，请求线程不再触碰数据库。
+ * <p>
+ * 按稿件而不是按分 P 合并，是为了让历史记录里一个稿件只有一条（与 B 站一致）：
+ * 同一稿件换 P 观看时覆盖该行上的 video_id / video_time。
  * <p>
  * 与计数缓冲不同，这里缓冲的是整行而非增量，且落库语句是幂等 upsert，多实例各写各的
  * 由 play_recording 的唯一索引收敛，不需要 Redis 中转。
@@ -24,7 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
 @Component
 public class PlayRecordBuffer {
 
-    private record PlayKey(Long userId, Long articleId, Long videoId) {
+    private record PlayKey(Long userId, Long articleId) {
     }
 
     private final AtomicReference<ConcurrentMap<PlayKey, PlayRecordingEntity>> pending =
@@ -33,7 +37,8 @@ public class PlayRecordBuffer {
     /**
      * 记录一次观看
      *
-     * @param videoTime 观看进度，为 null 表示只刷新观看时间，不覆盖已缓冲的进度
+     * @param videoTime 观看进度（秒）。为 null 表示本次上报只刷新观看时间与设备信息，
+     *                  既不覆盖已记录的进度，也不切换最后观看的分 P
      */
     public void record(Long articleId, Long videoId, Long userId, Double videoTime, String ua) {
         long now = System.currentTimeMillis();
@@ -46,13 +51,16 @@ public class PlayRecordBuffer {
         latest.setCreateTime(now);
         latest.setUpdateTime(now);
 
-        pending.get().compute(new PlayKey(userId, articleId, videoId), (key, buffered) -> {
+        pending.get().compute(new PlayKey(userId, articleId), (key, buffered) -> {
             if (buffered == null) {
                 return latest;
             }
             // create_time 用本周期首次记录的时间，落库时已存在的行由 SQL 保持原值
             latest.setCreateTime(buffered.getCreateTime());
+            // 字节流鉴权路径不带进度，它只能说明「页面正在加载这个分 P」，不能证明用户真的在看：
+            // 这时保留已缓冲的分 P 与进度，避免只是打开稿件就把上次看到的分 P 换掉、进度清零
             if (videoTime == null) {
+                latest.setVideoId(buffered.getVideoId());
                 latest.setVideoTime(buffered.getVideoTime());
             }
             return latest;
@@ -75,7 +83,7 @@ public class PlayRecordBuffer {
         ConcurrentMap<PlayKey, PlayRecordingEntity> current = pending.get();
         for (PlayRecordingEntity playRecording : snapshot) {
             current.putIfAbsent(new PlayKey(playRecording.getUserId(),
-                    playRecording.getArticleId(), playRecording.getVideoId()), playRecording);
+                    playRecording.getArticleId()), playRecording);
         }
     }
 }

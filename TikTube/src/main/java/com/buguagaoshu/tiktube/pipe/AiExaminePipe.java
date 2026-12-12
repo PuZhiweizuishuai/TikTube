@@ -15,10 +15,12 @@ import com.buguagaoshu.tiktube.enums.TypeCode;
 import com.buguagaoshu.tiktube.model.AiExamineCommentAndDanmakuResult;
 import com.buguagaoshu.tiktube.repository.RedisRepository;
 import com.buguagaoshu.tiktube.service.AIConfigServer;
+import com.buguagaoshu.tiktube.service.CommentService;
 import com.buguagaoshu.tiktube.service.NotificationService;
 import com.buguagaoshu.tiktube.utils.MyStringUtils;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
@@ -82,6 +84,12 @@ public class AiExaminePipe {
     // 记录 TOKEN 消耗
     private final CountRecorder countRecorder;
 
+    /**
+     * 审核通过后补发评论通知。CommentServiceImpl 依赖本管道，这里反向注入会构成循环依赖，
+     * 用 @Lazy 生成代理，只在运行时取 bean。
+     */
+    private final CommentService commentService;
+
     private final String instanceId = UUID.randomUUID().toString();
 
     // 评论审核队列
@@ -105,7 +113,9 @@ public class AiExaminePipe {
                          WebConfigCache webConfigCache,
                          MyConfigProperties configProperties,
                          RedisRepository redisRepository,
-                         CountRecorder countRecorder) {
+                         CountRecorder countRecorder,
+                         @Lazy CommentService commentService) {
+        this.commentService = commentService;
         this.aiConfigServer = aiConfigServer;
         this.commentDao = commentDao;
         this.danmakuDao = danmakuDao;
@@ -276,6 +286,16 @@ public class AiExaminePipe {
 
                     // 更新评论
                     commentDao.updateById(comment);
+                    // AI 判定通过后评论才真正可见：补发回复通知 + @提及通知
+                    // （免审核与人工审核分别走 saveComment / ExamineService，三条路径统一到 CommentService）
+                    if (comment.getStatus() == TypeCode.NORMAL) {
+                        try {
+                            commentService.notifyWhenVisible(comment.getId());
+                        } catch (Exception e) {
+                            // 通知失败不能让审核结果回滚，也不能卡住审核线程
+                            log.warn("评论 {} 审核通过后补发通知失败", comment.getId(), e);
+                        }
+                    }
                     countRecorder.recordAiModelToken(result.getAiConfigId(), result.getToken());
                     log.info("评论审核完成, ID: {}, 结果: {}", comment.getId(), result.getResult());
                 } else {

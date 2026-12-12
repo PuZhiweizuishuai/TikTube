@@ -1,10 +1,11 @@
 <!--
   视频缩略卡片（首页 / 分区 / 热门 / 订阅 / 搜索 / 相关推荐 / 频道页共用）
   - show-author=false 用于「频道页」这类同一次展示者场景：隐藏头像与用户名，避免整屏重复。
+  - compact=true 用于播放页侧边栏：横向排列（左侧封面 + 右侧文字），信息密度更高。
   - 时长角标固定封面右下角，颜色与文章卡片的「文章」角标一致。
 -->
 <template>
-  <div class="video-card rounded-lg">
+  <div class="video-card rounded-lg" :class="{ 'video-card--compact': compact }">
     <router-link :to="`/video/${videoInfo.id}`" class="video-card__media rounded-lg overflow-hidden">
       <v-img
         :alt="videoInfo.title"
@@ -96,6 +97,11 @@ export default {
       type: Boolean,
       default: true,
     },
+    /** 播放页侧边栏用的横向紧凑排版 */
+    compact: {
+      type: Boolean,
+      default: false,
+    },
   },
   data() {
     return {
@@ -166,6 +172,54 @@ export default {
 
 .video-card:hover .play-overlay {
   opacity: 1;
+}
+
+.video-card__info {
+  min-width: 0;
+}
+
+/* ---------- 紧凑模式：播放页侧边栏 ---------- */
+.video-card--compact {
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  column-gap: 10px;
+}
+
+.video-card--compact:hover {
+  transform: none;
+  box-shadow: none;
+}
+
+.video-card--compact .video-card__info {
+  padding: 0;
+}
+
+/* 侧边栏里省掉头像：用户名已经在元信息行里出现过一次 */
+.video-card--compact .video-card__avatar {
+  display: none;
+}
+
+.video-card--compact .video-title {
+  height: auto;
+  margin-bottom: 2px;
+  line-clamp: 2;
+  -webkit-line-clamp: 2;
+}
+
+.video-card--compact .text-subtitle-1 {
+  font-size: 0.875rem;
+}
+
+/* 紧凑模式标题最多两行，用行数而不是固定高度撑开，短标题不留空白 */
+.video-card--compact .title-text {
+  line-clamp: 2;
+  -webkit-line-clamp: 2;
+}
+
+@media (max-width: 600px) {
+  .video-card--compact {
+    grid-template-columns: 140px minmax(0, 1fr);
+  }
 }
 
 .video-card__body {
