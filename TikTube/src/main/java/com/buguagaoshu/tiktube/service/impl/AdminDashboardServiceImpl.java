@@ -72,6 +72,8 @@ public class AdminDashboardServiceImpl implements AdminDashboardService {
         overview.setFavoriteCount(totals.getFavoriteCount());
         overview.setDanmakuCount(totals.getDanmakuCount());
         overview.setPendingExamine(totals.getPendingExamine());
+        overview.setPendingComment(totals.getPendingComment());
+        overview.setPendingDanmaku(totals.getPendingDanmaku());
         overview.setPendingOpinion(totals.getPendingOpinion());
         overview.setBlockedUser(totals.getBlockedUser());
         overview.setGeneratedAt(now);

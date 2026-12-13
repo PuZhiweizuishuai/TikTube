@@ -3,7 +3,6 @@ package com.buguagaoshu.tiktube.service;
 import com.baomidou.mybatisplus.spring.service.IService;
 import com.buguagaoshu.tiktube.dto.LoginDetails;
 import com.buguagaoshu.tiktube.dto.PasswordDto;
-import com.buguagaoshu.tiktube.entity.UserRoleEntity;
 import com.buguagaoshu.tiktube.enums.ReturnCodeEnum;
 import com.buguagaoshu.tiktube.utils.PageUtils;
 import com.buguagaoshu.tiktube.entity.UserEntity;
@@ -93,8 +92,6 @@ public interface UserService extends IService<UserEntity> {
      * */
     void addSubmitCount(Long userId,  int count);
 
-
-    UserRoleEntity updateRole(UserRoleEntity userRole, HttpServletRequest request);
 
     /**
      * 管理员重置密码

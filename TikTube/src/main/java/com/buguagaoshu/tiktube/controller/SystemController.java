@@ -8,6 +8,7 @@ import com.buguagaoshu.tiktube.schedule.DeleteTempFileTasks;
 import com.buguagaoshu.tiktube.service.AdvertisementService;
 import com.buguagaoshu.tiktube.service.ArticleService;
 import com.buguagaoshu.tiktube.service.SystemInfoService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
 import io.jsonwebtoken.Claims;
@@ -60,12 +61,14 @@ public class SystemController {
 
 
     @GetMapping("/admin/system/info")
+    @RequirePermission("admin:system:view")
     public ResponseDetails getSystemInfo() {
         return ResponseDetails.ok().put("data", systemInfoService.getSystemRunInfo());
     }
 
 
     @PostMapping("/admin/system/refresh/hot")
+    @RequirePermission("admin:system:manage")
     public ResponseDetails refreshHot(HttpServletRequest request) {
         Claims user = JwtUtil.getUser(request);
         log.info("管理员：id:{} name: {} 手动刷新热门数据", user.getId(), user.getSubject());
@@ -78,6 +81,7 @@ public class SystemController {
      * 手动同步数据
      * */
     @PostMapping("/admin/system/data/sync")
+    @RequirePermission("admin:system:manage")
     public ResponseDetails syncCount(HttpServletRequest request) {
         Claims user = JwtUtil.getUser(request);
         log.info("管理员：id:{} name: {} 手动同步缓存数据", user.getId(), user.getSubject());
@@ -87,6 +91,7 @@ public class SystemController {
 
 
     @PostMapping("/admin/system/ads/sync")
+    @RequirePermission("admin:system:manage")
     public ResponseDetails syncAds(HttpServletRequest request) {
         Claims user = JwtUtil.getUser(request);
         log.info("管理员：id:{} name: {} 手动同步广告缓存数据", user.getId(), user.getSubject());
@@ -99,6 +104,7 @@ public class SystemController {
      * 手动删除临时文件
      * */
     @PostMapping("/admin/system/file/delete")
+    @RequirePermission("admin:system:manage")
     public ResponseDetails deleteTempFile() {
         return ResponseDetails.ok().put("data", deleteTempFileTasks.handMovementDeleteFile());
     }

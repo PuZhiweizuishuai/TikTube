@@ -5,6 +5,7 @@ import com.buguagaoshu.tiktube.entity.CommentEntity;
 import com.buguagaoshu.tiktube.enums.ReturnCodeEnum;
 import com.buguagaoshu.tiktube.repository.APICurrentLimitingRepository;
 import com.buguagaoshu.tiktube.service.CommentService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
 import com.buguagaoshu.tiktube.vo.CommentVo;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
@@ -71,12 +72,14 @@ public class CommentController {
 
 
     @GetMapping("/api/admin/comment/list")
+    @RequirePermission({"admin:comment:view", "admin:examine:manage"})
     public ResponseDetails getAllComment(@RequestParam Map<String, Object> params) {
         return ResponseDetails.ok().put("data", commentService.getAllComment(params));
     }
 
 
     @PostMapping("/api/admin/comment/toggle")
+    @RequirePermission("admin:comment:manage")
     public ResponseDetails toggleComment(@RequestBody CommentEntity commentEntity) {
         return ResponseDetails.ok().put("data", commentService.toggleCommentStatus(commentEntity.getId()));
     }

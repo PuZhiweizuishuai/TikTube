@@ -20,11 +20,15 @@ public class AdminAddUserData {
     @NotBlank(message = "密码不能为空")
     String password;
 
-    String role;
+    /**
+     * 初始角色标识，为空时只绑定普通用户基础角色
+     */
+    String roleCode;
 
     String phone;
 
-    Long vipStartTime;
-
-    Long vipStopTime;
+    /**
+     * 角色到期时间（毫秒时间戳），为空表示永久
+     */
+    Long expireTime;
 }

@@ -105,7 +105,7 @@
           </template>
         </v-tooltip>
 
-        <v-tooltip location="bottom" text="投稿">
+        <v-tooltip v-if="canPublish" location="bottom" text="投稿">
           <template #activator="{ props }">
             <v-btn v-bind="props" icon variant="text" @click="goTo(publishPath)">
               <v-icon>mdi-video-plus</v-icon>
@@ -150,7 +150,7 @@
 </template>
 
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useDisplay } from 'vuetify'
 import { useUserStore } from '@/stores/userStore'
@@ -178,6 +178,11 @@ const userStore = useUserStore()
 const webInfoStore = useWebInfoStore()
 const notificationStore = useNotificationStore()
 const { smAndUp } = useDisplay()
+
+/** 拥有任一投稿权限才显示「投稿」入口；具体视频/文章权限由接口再校验 */
+const canPublish = computed(
+  () => userStore.hasPermission('post:video') || userStore.hasPermission('post:article')
+)
 
 const searchText = ref('')
 const mobileSearchOpen = ref(false)

@@ -140,7 +140,7 @@ export default {
     // 后端 Long / 路由参数可能是字符串，这里统一转数字，否则严格 === 会让按钮永远不显示。
     const canPin = computed(
       () =>
-        userStore.isAdmin ||
+        userStore.hasPermission('comment:manage:any') ||
         (!!userStore.userData?.id &&
           Number(props.authorId) > 0 &&
           Number(userStore.userData.id) === Number(props.authorId))

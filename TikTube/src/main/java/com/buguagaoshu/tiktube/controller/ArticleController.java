@@ -9,6 +9,7 @@ import com.buguagaoshu.tiktube.entity.ArticleEntity;
 import com.buguagaoshu.tiktube.enums.ReturnCodeEnum;
 import com.buguagaoshu.tiktube.repository.APICurrentLimitingRepository;
 import com.buguagaoshu.tiktube.service.ArticleService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
 import com.buguagaoshu.tiktube.vo.ArticleViewData;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
@@ -64,6 +65,7 @@ public class ArticleController {
     }
 
     @PostMapping("/api/article/video")
+    @RequirePermission("post:video")
     public ResponseDetails videoPost(@Valid @RequestBody VideoArticleDto videoArticleDto,
                                      HttpServletRequest request) {
         if (apiCurrentLimitingRepository.hasVisit(WebConstant.SIMPLE_CURRENT_LIMITING_TYPE_ARTICLE, JwtUtil.getUserId(request))) {
@@ -73,6 +75,7 @@ public class ArticleController {
     }
 
     @PostMapping("/api/article/video/update")
+    @RequirePermission("post:manage")
     public ResponseDetails updateVideoPost(@Valid @RequestBody VideoArticleDto videoArticleDto,
                                      HttpServletRequest request) {
         return ResponseDetails.ok(articleService.updateVideo(videoArticleDto, request));
@@ -104,6 +107,7 @@ public class ArticleController {
     }
 
     @PostMapping("/api/studio/article/delete")
+    @RequirePermission("post:manage")
     public ResponseDetails deleteArticle(@RequestBody ArticleEntity articleEntity,
                                          HttpServletRequest request) {
 
@@ -116,6 +120,7 @@ public class ArticleController {
      * 管理员审核视频
      * */
     @GetMapping("/api/admin/article/list")
+    @RequirePermission({"admin:article:view", "admin:examine:manage"})
     public ResponseDetails examineVideo(@RequestParam Map<String, Object> params,
                                         HttpServletRequest request) {
         return ResponseDetails.ok().put("data", articleService.examineList(params, request));
@@ -125,6 +130,7 @@ public class ArticleController {
      * 恢复删除视频
      * */
     @PostMapping("/api/admin/article/restore")
+    @RequirePermission("admin:article:manage")
     public ResponseDetails restore(@RequestBody ArticleEntity articleEntity,
                                    HttpServletRequest request) {
         return ResponseDetails.ok().put("data", articleService.restore(articleEntity, request));

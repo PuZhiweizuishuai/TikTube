@@ -185,7 +185,9 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
         CurrentUser currentUser = currentUserResolver.resolve(request);
 
         QueryWrapper<ArticleEntity> wrapper = new QueryWrapper<>();
-        if ("admin".equals(type) && currentUser.isAdmin()) {
+        if ("admin".equals(type)
+                && (currentUser.hasPermission("admin:article:view")
+                || currentUser.hasPermission("admin:examine:manage"))) {
             // 管理员看全库，只有显式要回收站时才加状态过滤
             if ("delete".equals(params.get("active"))) {
                 wrapper.eq("status", ArticleStatusEnum.DELETE.getCode());
@@ -201,7 +203,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
 
     @Override
     public PageUtils examineList(Map<String, Object> params, HttpServletRequest request) {
-        if (!currentUserResolver.isAdmin(request)) {
+        if (!currentUserResolver.resolve(request).hasPermission("admin:examine:manage")) {
             return null;
         }
         QueryWrapper<ArticleEntity> wrapper = new QueryWrapper<>();
@@ -686,7 +688,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
 
         // 改的是别人稿件的审核状态，不能只依赖拦截器
         CurrentUser examiner = currentUserResolver.resolve(request);
-        if (!examiner.isAdmin()) {
+        if (!examiner.hasPermission("admin:examine:manage")) {
             log.warn("非管理员 {} 尝试审核稿件 {}", examiner.getUserId(), examineDto.getVideoId());
             return ReturnCodeEnum.NO_POWER;
         }
@@ -782,7 +784,7 @@ public class ArticleServiceImpl extends ServiceImpl<ArticleDao, ArticleEntity> i
         }
         // 恢复的是管理员删掉的稿件，不能只依赖拦截器
         CurrentUser currentUser = currentUserResolver.resolve(request);
-        if (!currentUser.isAdmin()) {
+        if (!currentUser.hasPermission("admin:article:manage")) {
             log.warn("非管理员 {} 尝试恢复稿件 {}", currentUser.getUserId(), articleEntity.getId());
             return false;
         }

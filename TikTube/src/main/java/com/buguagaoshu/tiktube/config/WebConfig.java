@@ -28,9 +28,7 @@ public class WebConfig implements WebMvcConfigurer {
 
     private final LoginInterceptor loginInterceptor;
 
-    private final AdminInterceptor adminInterceptor;
-
-    private final VipInterceptor vipInterceptor;
+    private final PermissionInterceptor permissionInterceptor;
     
     private final MyConfigProperties myConfigProperties;
 
@@ -44,12 +42,10 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Autowired
     public WebConfig(LoginInterceptor loginInterceptor,
-                     AdminInterceptor adminInterceptor,
-                     VipInterceptor vipInterceptor,
+                     PermissionInterceptor permissionInterceptor,
                      MyConfigProperties myConfigProperties) {
         this.loginInterceptor = loginInterceptor;
-        this.adminInterceptor = adminInterceptor;
-        this.vipInterceptor = vipInterceptor;
+        this.permissionInterceptor = permissionInterceptor;
         this.myConfigProperties = myConfigProperties;
     }
 
@@ -108,16 +104,10 @@ public class WebConfig implements WebMvcConfigurer {
                     "/api/mentions/**"
                 );
 
-        registry.addInterceptor(adminInterceptor)
-                .addPathPatterns(
-                        "/api/admin/**"
-                );
-
-
-        // 投稿接口权限拦截：是否放行普通用户由「系统设置 - 投稿权限设置」决定，
-        // 公网演示时请在后台关闭，不要再注释这里的注册配置
-        registry.addInterceptor(vipInterceptor)
-                .addPathPatterns(VipInterceptor.postApiPaths());
+        // 接口权限：声明了 @RequirePermission 的接口按权限码校验，
+        // /api/admin/** 下未声明权限的接口默认拒绝
+        registry.addInterceptor(permissionInterceptor)
+                .addPathPatterns("/api/**");
     }
 
     @Bean

@@ -3,6 +3,7 @@ package com.buguagaoshu.tiktube.controller;
 import com.buguagaoshu.tiktube.entity.OpinionEntity;
 import com.buguagaoshu.tiktube.enums.ReturnCodeEnum;
 import com.buguagaoshu.tiktube.service.OpinionService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.IpUtil;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
@@ -33,11 +34,13 @@ public class OpinionController {
     }
 
     @GetMapping("/admin/opinion/list")
+    @RequirePermission("admin:opinion:view")
     public ResponseDetails list(@RequestParam Map<String, Object> params) {
         return ResponseDetails.ok().put("data", opinionService.queryPage(params));
     }
 
     @PostMapping("/admin/opinion/acceptance")
+    @RequirePermission("admin:opinion:manage")
     public ResponseDetails acceptance(@RequestBody OpinionEntity opinionEntity,
                              HttpServletRequest request) {
         return ResponseDetails.ok(opinionService.acceptance(opinionEntity, JwtUtil.getUserId(request)));

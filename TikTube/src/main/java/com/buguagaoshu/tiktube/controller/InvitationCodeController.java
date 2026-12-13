@@ -1,6 +1,7 @@
 package com.buguagaoshu.tiktube.controller;
 
 import com.buguagaoshu.tiktube.service.InvitationCodeService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -26,11 +27,13 @@ public class InvitationCodeController {
     }
 
     @GetMapping("/api/admin/invitation/list")
+    @RequirePermission("admin:invitation:view")
     public ResponseDetails list(@RequestParam Map<String, Object> params) {
         return ResponseDetails.ok().put("data", invitationCodeService.queryPage(params));
     }
 
     @PostMapping("/api/admin/invitation/create")
+    @RequirePermission("admin:invitation:manage")
     public ResponseDetails create(HttpServletRequest request) {
         return ResponseDetails.ok(invitationCodeService.create(request));
     }

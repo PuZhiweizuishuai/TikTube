@@ -41,7 +41,13 @@ public enum SharedCache {
      * 后台改配置时只有接到请求的那个实例会重建客户端，不同步的话其他实例会继续往旧桶里写文件，
      * 并把错误的落盘位置写进数据库
      */
-    OSS_CONFIG("cache:version:oss");
+    OSS_CONFIG("cache:version:oss"),
+
+    /**
+     * 角色 / 权限。权限按用户缓存在各实例内存里，角色或授权变化后其他实例需要清空本地缓存，
+     * 否则最长要等缓存自然过期才会生效
+     */
+    RBAC("cache:version:rbac");
 
     private final String versionKey;
 

@@ -1,42 +1,40 @@
 package com.buguagaoshu.tiktube.service;
 
-import com.baomidou.mybatisplus.spring.service.IService;
-import com.buguagaoshu.tiktube.entity.UserEntity;
-import com.buguagaoshu.tiktube.utils.PageUtils;
-import com.buguagaoshu.tiktube.entity.UserRoleEntity;
+import com.buguagaoshu.tiktube.dto.UserRoleAssignDto;
+import com.buguagaoshu.tiktube.enums.ReturnCodeEnum;
+import com.buguagaoshu.tiktube.vo.UserRoleView;
 
+import java.util.Collection;
+import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 /**
- * 
- *
- * @author Pu Zhiwei
- * @email puzhiweipuzhiwei@foxmail.com
- * @date 2020-09-05 15:03:54
+ * 用户角色绑定
  */
-public interface UserRoleService extends IService<UserRoleEntity> {
-
-    PageUtils queryPage(Map<String, Object> params);
+public interface UserRoleService {
 
     /**
-     * 通过用户ID获取用户权限
-     * @param id 用户ID
-     * @return 用户权限
-     * */
-    UserRoleEntity findByUserId(Long id);
-
-    Map<Long, UserRoleEntity> listByUserId(Set<Long> userIds);
+     * 用户当前生效的角色
+     */
+    List<UserRoleView> listActiveViews(Long userId);
 
     /**
-     * 写入角色
-     * */
-    void saveUserRole(UserEntity userEntity, String role, long modified);
-
+     * 批量查询多个用户当前生效的角色
+     */
+    Map<Long, List<UserRoleView>> mapActiveViews(Collection<Long> userIds);
 
     /**
-     * 通过用户ID更新用户权限
-     * */
-    void updateRoleByUserId(UserRoleEntity userRoleEntity);
+     * 覆盖式设置用户角色。普通用户基础角色会自动保留，避免出现无角色用户
+     */
+    ReturnCodeEnum replaceUserRoles(UserRoleAssignDto dto, long operatorId);
+
+    /**
+     * 追加绑定单个角色，注册与后台新增用户时使用
+     */
+    void bindRole(Long userId, String roleCode, Long expireTime, long operatorId);
+
+    /**
+     * 用户是否拥有某个生效中的角色
+     */
+    boolean hasRole(Long userId, String roleCode);
 }
-

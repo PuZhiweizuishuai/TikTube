@@ -597,7 +597,11 @@ const maintenance = reactive({ hot: false, delete: false, sync: false, ads: fals
 const anyLoading = computed(() => Object.values(loading).some(Boolean))
 const adminName = computed(() => userStore.userData?.username || '管理员')
 const pendingTotal = computed(
-  () => (overview.value.pendingExamine || 0) + (overview.value.pendingOpinion || 0)
+  () =>
+    (overview.value.pendingExamine || 0) +
+    (overview.value.pendingComment || 0) +
+    (overview.value.pendingDanmaku || 0) +
+    (overview.value.pendingOpinion || 0)
 )
 
 const greeting = computed(() => {
@@ -642,35 +646,60 @@ const kpiCards = computed(() =>
   })
 )
 
-const todos = computed(() => [
-  {
-    key: 'examine',
-    title: '待审核稿件',
-    subtitle: '审核通过后才会公开可见',
-    icon: 'mdi-video-check',
-    color: 'info',
-    count: overview.value.pendingExamine || 0,
-    to: '/admin/examine',
-  },
-  {
-    key: 'opinion',
-    title: '未处理举报 / 意见',
-    subtitle: '举报、意见反馈与申诉',
-    icon: 'mdi-flag',
-    color: 'error',
-    count: overview.value.pendingOpinion || 0,
-    to: '/admin/opinion',
-  },
-  {
-    key: 'blocked',
-    title: '封禁中用户',
-    subtitle: '封禁到期后自动解除',
-    icon: 'mdi-account-cancel',
-    color: 'warning',
-    count: overview.value.blockedUser || 0,
-    to: '/admin/userlist',
-  },
-])
+const todos = computed(() =>
+  [
+    {
+      key: 'examine',
+      title: '待审核稿件',
+      subtitle: '审核通过后才会公开可见',
+      icon: 'mdi-video-check',
+      color: 'info',
+      count: overview.value.pendingExamine || 0,
+      to: '/admin/examine',
+      permission: 'admin:examine:manage',
+    },
+    {
+      key: 'comment',
+      title: '待审核评论',
+      subtitle: '审核通过后才会对所有人可见',
+      icon: 'mdi-comment-text-outline',
+      color: 'teal',
+      count: overview.value.pendingComment || 0,
+      to: '/admin/comment',
+      permission: 'admin:comment:view',
+    },
+    {
+      key: 'danmaku',
+      title: '待审核弹幕',
+      subtitle: '审核通过后才会在播放器显示',
+      icon: 'mdi-message-text-fast',
+      color: 'deep-purple',
+      count: overview.value.pendingDanmaku || 0,
+      to: '/admin/danmuku',
+      permission: 'admin:danmaku:view',
+    },
+    {
+      key: 'opinion',
+      title: '未处理举报 / 意见',
+      subtitle: '举报、意见反馈与申诉',
+      icon: 'mdi-flag',
+      color: 'error',
+      count: overview.value.pendingOpinion || 0,
+      to: '/admin/opinion',
+      permission: 'admin:opinion:view',
+    },
+    {
+      key: 'blocked',
+      title: '封禁中用户',
+      subtitle: '封禁到期后自动解除',
+      icon: 'mdi-account-cancel',
+      color: 'warning',
+      count: overview.value.blockedUser || 0,
+      to: '/admin/userlist',
+      permission: 'admin:user:view',
+    },
+  ].filter((todo) => !todo.permission || userStore.hasPermission(todo.permission))
+)
 
 // ---- 趋势 ----
 const trend = computed(() => summary.value?.trend || [])

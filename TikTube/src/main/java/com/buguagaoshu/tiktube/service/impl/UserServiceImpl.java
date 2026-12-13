@@ -7,7 +7,6 @@ import com.buguagaoshu.tiktube.config.WebConstant;
 import com.buguagaoshu.tiktube.dto.LoginDetails;
 import com.buguagaoshu.tiktube.dto.PasswordDto;
 import com.buguagaoshu.tiktube.entity.InvitationCodeEntity;
-import com.buguagaoshu.tiktube.entity.UserRoleEntity;
 import com.buguagaoshu.tiktube.enums.*;
 import com.buguagaoshu.tiktube.exception.NeedToCheckEmailException;
 import com.buguagaoshu.tiktube.exception.UserNotFoundException;
@@ -68,6 +67,10 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
 
     private final UserRoleService userRoleService;
 
+    private final PermissionService permissionService;
+
+    private final RoleService roleService;
+
 
     private final VerifyCodeService verifyCodeService;
 
@@ -93,6 +96,8 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
 
     @Autowired
     public UserServiceImpl(UserRoleService userRoleService,
+                           PermissionService permissionService,
+                           RoleService roleService,
                            VerifyCodeService verifyCodeService,
                            LoginLogService loginLogService,
                            InvitationCodeService invitationCodeService,
@@ -104,6 +109,8 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
                            TotpSetupCache totpSetupCache,
                            IpUtil ipUtil) {
         this.userRoleService = userRoleService;
+        this.permissionService = permissionService;
+        this.roleService = roleService;
         this.verifyCodeService = verifyCodeService;
         this.loginLogService = loginLogService;
         this.invitationCodeService = invitationCodeService;
@@ -149,13 +156,13 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
                 .map(UserEntity::getId)
                 .collect(Collectors.toSet());
 
-        Map<Long, UserRoleEntity> userRoleEntityMap = userRoleService.listByUserId(userIdSet);
+        Map<Long, List<UserRoleView>> userRoleEntityMap = userRoleService.mapActiveViews(userIdSet);
         List<User> userList = new ArrayList<>();
         for (UserEntity user : page.getRecords()) {
             user.setPassword("");
             User vos = new User();
             BeanUtils.copyProperties(user, vos);
-            vos.setUserRoleEntity(userRoleEntityMap.get(vos.getId()));
+            vos.setRoles(userRoleEntityMap.getOrDefault(vos.getId(), List.of()));
             userList.add(vos);
         }
         return new PageUtils(userList, page.getTotal(), page.getSize(), page.getCurrent());
@@ -260,15 +267,12 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
         long expirationTime;
         int cookExpirationTime = -1;
         String jwt;
-        UserRoleEntity userRoleEntity = userRoleService.findByUserId(userEntity.getId());
-        if (userRoleEntity.getRole().equals(RoleTypeEnum.VIP.getRole())) {
-            if (userRoleEntity.getVipStopTime() < System.currentTimeMillis()) {
-                userRoleEntity.setRole(RoleTypeEnum.USER.getRole());
-                userRoleService.updateById(userRoleEntity);
-            }
-        }
+        // 角色与权限以数据库为准：角色绑定过期后会自然失效，不需要在登录时改写角色
+        UserPermissionSnapshot snapshot = permissionService.snapshotOf(userEntity.getId());
+        List<UserRoleView> roles = snapshot.roles();
+        user.setRoles(roles);
+        user.setPermissions(snapshot.permissions());
 
-        user.setUserRoleEntity(userRoleEntity);
         if (rememberMe) {
             expirationTime = COOKIE_EXPIRATION_TIME * 1000 + time;
             cookExpirationTime = COOKIE_EXPIRATION_TIME;
@@ -278,7 +282,15 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
 
         user.setExpireTime(expirationTime);
         user.setPassword("");
-        jwt = JwtUtil.createJwt(userEntity.getMail(), String.valueOf(userEntity.getId()), userRoleEntity.getRole(), expirationTime, userRoleEntity.getVipStopTime());
+        String primaryRole = roles.isEmpty()
+                ? RoleTypeEnum.USER.getRole() : roles.getFirst().getRoleCode();
+        Long vipStopTime = roles.stream()
+                .filter(role -> RoleTypeEnum.VIP.getRole().equals(role.getRoleCode()))
+                .map(UserRoleView::getExpireTime)
+                .findFirst()
+                .orElse(-1L);
+        jwt = JwtUtil.createJwt(userEntity.getMail(), String.valueOf(userEntity.getId()),
+                primaryRole, expirationTime, vipStopTime);
         // 传递 token
         Cookie cookie = new Cookie(WebConstant.COOKIE_TOKEN, jwt);
         cookie.setHttpOnly(true);
@@ -328,7 +340,8 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
             }
             UserEntity user = createRegisterUser(userEntity);
             save(user);
-            userRoleService.saveUserRole(user, RoleTypeEnum.ADMIN.getRole(), 0);
+            userRoleService.bindRole(user.getId(), RoleTypeEnum.ADMIN.getRole(), null, 0);
+            userRoleService.bindRole(user.getId(), RoleTypeEnum.USER.getRole(), null, 0);
             // 普通用户
         } else {
             // 邀请码校验
@@ -340,7 +353,7 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
             UserEntity user = createRegisterUser(userEntity);
             // 保存信息
             save(user);
-            userRoleService.saveUserRole(user, RoleTypeEnum.USER.getRole(), 0);
+            userRoleService.bindRole(user.getId(), RoleTypeEnum.USER.getRole(), null, 0);
             if (check.getId() != -1L) {
                 check.setUseUser(user.getId());
                 invitationCodeService.updateById(check);
@@ -367,8 +380,8 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
         clean(userEntity);
         User user = new User();
         BeanUtils.copyProperties(userEntity, user);
-        UserRoleEntity userRoleEntity = userRoleService.findByUserId(userEntity.getId());
-        user.setUserRoleEntity(userRoleEntity);
+        // 公开资料只返回角色用于展示，不返回权限码
+        user.setRoles(userRoleService.listActiveViews(userEntity.getId()));
         return user;
     }
 
@@ -487,24 +500,6 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
     }
 
     @Override
-    public UserRoleEntity updateRole(UserRoleEntity userRole, HttpServletRequest request) {
-        long userId = JwtUtil.getUserId(request);
-        UserRoleEntity roleEntity = userRoleService.findByUserId(userRole.getUserid());
-        if (roleEntity == null) {
-            return null;
-        }
-        if (RoleTypeEnum.check(userRole.getRole())) {
-            userRole.setId(roleEntity.getId());
-            userRole.setUpdateTime(System.currentTimeMillis());
-            userRole.setModified(userId);
-            userRoleService.updateById(userRole);
-
-            return userRole;
-        }
-        return null;
-    }
-
-    @Override
     public String resetPassword(UserEntity userEntity) {
         // 查找用户
         UserEntity user = this.getById(userEntity.getId());
@@ -524,8 +519,11 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
     public ReturnCodeEnum addUser(AdminAddUserData userEntity, HttpServletRequest request) {
         long adminID = JwtUtil.getUserId(request);
         long time = System.currentTimeMillis();
-        if (!RoleTypeEnum.check(userEntity.getRole())) {
-            return ReturnCodeEnum.DATA_VALID_EXCEPTION;
+        String roleCode = userEntity.getRoleCode();
+        if (roleCode != null && !roleCode.isBlank()
+                && !RoleTypeEnum.USER.getRole().equals(roleCode)
+                && roleService.findByCode(roleCode) == null) {
+            return ReturnCodeEnum.ROLE_NOT_FOUND;
         }
         UserEntity sys = findUserByEmail(userEntity.getMail());
         // 检验手机号邮箱是否已被使用
@@ -547,15 +545,12 @@ public class UserServiceImpl extends ServiceImpl<UserDao, UserEntity> implements
         user.setAvatarUrl("/images/head.png");
         user.setTopImgUrl("/images/top.png");
         save(user);
-        UserRoleEntity userRoleEntity = new UserRoleEntity();
-        userRoleEntity.setModified(adminID);
-        userRoleEntity.setCreateTime(time);
-        userRoleEntity.setUpdateTime(time);
-        userRoleEntity.setUserid(user.getId());
-        userRoleEntity.setRole(userEntity.getRole());
-        userRoleEntity.setVipStartTime(userEntity.getVipStartTime());
-        userRoleEntity.setVipStopTime(userEntity.getVipStopTime());
-        userRoleService.save(userRoleEntity);
+        // 普通用户是基础角色，始终绑定
+        userRoleService.bindRole(user.getId(), RoleTypeEnum.USER.getRole(), null, adminID);
+        if (roleCode != null && !roleCode.isBlank()
+                && !RoleTypeEnum.USER.getRole().equals(roleCode)) {
+            userRoleService.bindRole(user.getId(), roleCode, userEntity.getExpireTime(), adminID);
+        }
         return ReturnCodeEnum.SUCCESS;
     }
 

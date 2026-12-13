@@ -14,6 +14,7 @@ import com.buguagaoshu.tiktube.repository.APICurrentLimitingRepository;
 import com.buguagaoshu.tiktube.repository.FileRepository;
 import com.buguagaoshu.tiktube.service.FileTableService;
 import com.buguagaoshu.tiktube.service.UploadTaskService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.FileUtils;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
@@ -138,6 +139,7 @@ public class VideoChunkUploadController {
     /* ------------------------------------------------ init ------------------------------------------------ */
 
     @PostMapping("/api/upload/video/init")
+    @RequirePermission({"upload:file", "post:video"})
     public ResponseDetails init(@Valid @RequestBody UploadChunkInitDto dto, HttpServletRequest request) {
         long userId = JwtUtil.getUserId(request);
         if (userId < 0) {
@@ -228,6 +230,7 @@ public class VideoChunkUploadController {
     /* ------------------------------------------------ status ------------------------------------------------ */
 
     @GetMapping("/api/upload/video/status/{uploadId}")
+    @RequirePermission({"upload:file", "post:video"})
     public ResponseDetails status(@PathVariable("uploadId") String uploadId, HttpServletRequest request) {
         long userId = JwtUtil.getUserId(request);
         if (userId < 0) {
@@ -251,6 +254,7 @@ public class VideoChunkUploadController {
     /* ------------------------------------------------ chunk ------------------------------------------------ */
 
     @PostMapping("/api/upload/video/chunk")
+    @RequirePermission({"upload:file", "post:video"})
     public ResponseDetails chunk(@RequestParam("uploadId") String uploadId,
                                  @RequestParam("index") int index,
                                  @RequestParam("chunk") MultipartFile chunk,
@@ -318,6 +322,7 @@ public class VideoChunkUploadController {
     /* ------------------------------------------------ complete ------------------------------------------------ */
 
     @PostMapping("/api/upload/video/complete")
+    @RequirePermission({"upload:file", "post:video"})
     public ResponseDetails complete(@Valid @RequestBody UploadChunkCompleteDto dto, HttpServletRequest request) {
         long userId = JwtUtil.getUserId(request);
         if (userId < 0) {
@@ -387,6 +392,7 @@ public class VideoChunkUploadController {
     /* ------------------------------------------------ abort ------------------------------------------------ */
 
     @PostMapping("/api/upload/video/abort")
+    @RequirePermission({"upload:file", "post:video"})
     public ResponseDetails abort(@Valid @RequestBody UploadChunkAbortDto dto, HttpServletRequest request) {
         long userId = JwtUtil.getUserId(request);
         if (userId < 0) {

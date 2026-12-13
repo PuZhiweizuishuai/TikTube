@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
+import http from '@/api/index'
 import { STORAGE_KEYS, readJSON, removeKey, writeJSON } from '@/utils/storage'
-import { checkPower, checkVip } from '@/utils/check-power'
+import { checkPower, checkVip, getPermissions } from '@/utils/check-power'
 import { clearAllDraftsOfUser } from '@/composables/useDraft'
 
 /**
@@ -25,10 +26,14 @@ export const useUserStore = defineStore('user', {
   getters: {
     getUserData: (state) => state.userData,
     isLogin: (state) => !!state.userData?.id,
-    /** 角色：'admin' | 'vip' | 'user' | undefined */
+    /** 展示用角色：'admin' | 'vip' | 'user' | undefined */
     role: (state) => checkPower(state.userData),
     isAdmin: (state) => checkPower(state.userData) === 'admin',
     isVip: (state) => checkVip(state.userData),
+    permissions: (state) => Array.from(getPermissions(state.userData)),
+    roles: (state) => (Array.isArray(state.userData?.roles) ? state.userData.roles : []),
+    /** 是否拥有指定权限码 */
+    hasPermission: (state) => (code) => getPermissions(state.userData).has(code),
   },
 
   actions: {
@@ -47,6 +52,28 @@ export const useUserStore = defineStore('user', {
       }
       this.userData = data
       writeJSON(STORAGE_KEYS.USER, data)
+    },
+
+    /**
+     * 从后端刷新当前用户的角色与权限。
+     * 管理员调整角色后，用户刷新页面即可生效，不需要重新登录。
+     */
+    async refreshPermissions() {
+      if (!this.isLogin) {
+        return
+      }
+      try {
+        const json = await http.get('/user/permissions')
+        if (json?.data) {
+          this.setUserData({
+            ...this.userData,
+            roles: json.data.roles || [],
+            permissions: json.data.permissions || [],
+          })
+        }
+      } catch {
+        /* 刷新失败沿用本地缓存，后端接口仍会按最新权限鉴权 */
+      }
     },
 
     deleteUserData() {

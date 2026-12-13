@@ -11,6 +11,7 @@ import com.buguagaoshu.tiktube.model.CustomPage;
 import com.buguagaoshu.tiktube.pipe.AiExaminePipe;
 import com.buguagaoshu.tiktube.service.ArticleService;
 import com.buguagaoshu.tiktube.service.NotificationService;
+import com.buguagaoshu.tiktube.service.PermissionService;
 import com.buguagaoshu.tiktube.service.UserService;
 import com.buguagaoshu.tiktube.utils.*;
 import com.buguagaoshu.tiktube.vo.CommentVo;
@@ -63,6 +64,8 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
      */
     private final LikeTableDao likeTableDao;
 
+    private final PermissionService permissionService;
+
     /** 单个稿件最多置顶的评论数（对齐 Community 的口径，避免整页都是置顶） */
     private static final int MAX_TOP_COMMENTS = 3;
 
@@ -73,7 +76,8 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
                               WebConfigCache webConfigCache,
                               CountRecorder countRecorder,
                               IpUtil ipUtil, AiExaminePipe aiExaminePipe,
-                              LikeTableDao likeTableDao) {
+                              LikeTableDao likeTableDao,
+                              PermissionService permissionService) {
         this.articleService = articleService;
         this.userService = userService;
         this.notificationService = notificationService;
@@ -82,6 +86,7 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
         this.ipUtil = ipUtil;
         this.aiExaminePipe = aiExaminePipe;
         this.likeTableDao = likeTableDao;
+        this.permissionService = permissionService;
     }
 
 
@@ -470,15 +475,11 @@ public class CommentServiceImpl extends ServiceImpl<CommentDao, CommentEntity> i
         this.baseMapper.addCount(SQLFilter.checkedCountColumn(col), commentId, count);
     }
 
-    /** 当前请求是否是管理员：session 里有角色就优先用，否则解析 token */
+    /** 当前请求是否拥有「管理全部评论」的权限 */
     private boolean isAdmin(HttpServletRequest request) {
-        Object sessionRole = request.getSession().getAttribute(WebConstant.ROLE_KEY);
-        if (RoleTypeEnum.ADMIN.getRole().equals(sessionRole)) {
-            return true;
-        }
-        Claims claims = JwtUtil.getUser(request);
-        return claims != null
-                && RoleTypeEnum.ADMIN.getRole().equals(claims.get(WebConstant.ROLE_KEY, String.class));
+        Long userId = JwtUtil.getUserIdOrNull(request);
+        return userId != null
+                && permissionService.hasPermission(userId, PermissionEnum.COMMENT_MANAGE_ANY.getCode());
     }
 
     /**

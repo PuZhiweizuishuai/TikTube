@@ -86,16 +86,4 @@ public class JwtUtil {
             return null;
         }
     }
-
-    public static String getRole(HttpServletRequest request) {
-        String userRole = (String) request.getSession().getAttribute(WebConstant.ROLE_KEY);
-        if (userRole == null) {
-            Claims user = JwtUtil.getUser(request);
-            if (user != null) {
-                return user.get(WebConstant.ROLE_KEY, String.class);
-            }
-            throw new UserNotLoginException("当前用户未登录！");
-        }
-        return userRole;
-    }
 }

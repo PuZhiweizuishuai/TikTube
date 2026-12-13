@@ -9,6 +9,7 @@ import com.buguagaoshu.tiktube.repository.RedisRepository;
 import com.buguagaoshu.tiktube.repository.impl.FileRepositoryInOSS;
 import com.buguagaoshu.tiktube.service.WebConfigService;
 import com.buguagaoshu.tiktube.service.impl.OssConfigService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.IpUtil;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
@@ -66,6 +67,7 @@ public class WebConfigController {
 
 
     @PostMapping("/api/admin/setting/save")
+    @RequirePermission("admin:setting:manage")
     public ResponseDetails updateWebSetting(@Valid @RequestBody WebConfigData webConfigData,
                                             HttpServletRequest request) {
         WebConfigData data = webConfigService.saveWebConfig(webConfigData, JwtUtil.getUserId(request), ipUtil.getIpAddr(request));
@@ -73,6 +75,7 @@ public class WebConfigController {
     }
 
     @GetMapping("/api/admin/setting/info")
+    @RequirePermission("admin:setting:view")
     public ResponseDetails webInfoForAdmin() {
         return ResponseDetails.ok().put("data", webConfigCache.getWebConfigData());
     }
@@ -82,6 +85,7 @@ public class WebConfigController {
      * 获取所有OSS配置列表
      */
     @GetMapping("/api/admin/oss/list")
+    @RequirePermission("admin:oss:view")
     public ResponseDetails listOssConfigs() {
         return ResponseDetails.ok().put("data", ossConfigService.listAllOssConfigs());
     }
@@ -90,6 +94,7 @@ public class WebConfigController {
      * 获取单个OSS配置信息
      */
     @GetMapping("/api/admin/oss/{id}")
+    @RequirePermission("admin:oss:view")
     public ResponseDetails getOssConfig(@PathVariable("id") Integer id) {
         return ResponseDetails.ok().put("data", ossConfigService.getOssConfigById(id));
     }
@@ -98,6 +103,7 @@ public class WebConfigController {
      * 保存OSS配置
      */
     @PostMapping("/api/admin/oss/save")
+    @RequirePermission("admin:oss:manage")
     public ResponseDetails saveOssConfig(@RequestBody OSSConfigEntity ossConfig,
                                          HttpServletRequest request) {
         // 设置创建者ID
@@ -115,6 +121,7 @@ public class WebConfigController {
      * 更新OSS配置
      */
     @PostMapping("/api/admin/oss/update")
+    @RequirePermission("admin:oss:manage")
     public ResponseDetails updateOssConfig(@RequestBody OSSConfigEntity ossConfig,
                                            HttpServletRequest request) {
         // 设置更新者ID
@@ -127,6 +134,7 @@ public class WebConfigController {
     }
 
     @GetMapping("/api/admin/oss/location")
+    @RequirePermission("admin:oss:view")
     public ResponseDetails getSaveLocation() {
         File diskPartition = new File("/");
         Map<String, Object> map = new HashMap<>();
@@ -139,6 +147,7 @@ public class WebConfigController {
      * 删除OSS配置
      */
     @PostMapping("/api/admin/oss/delete/{id}")
+    @RequirePermission("admin:oss:manage")
     public ResponseDetails deleteOssConfig(@PathVariable("id") Integer id) {
         boolean b = ossConfigService.deleteOssConfig(id);
         if (b) {
@@ -151,6 +160,7 @@ public class WebConfigController {
      * 验证OSS配置是否可用
      */
     @PostMapping("/api/admin/oss/validate")
+    @RequirePermission("admin:oss:manage")
     public ResponseDetails validateOssConfig(@RequestBody OSSConfigEntity ossConfig) {
         return ResponseDetails.ok().put("data", ossConfigService.validateOssConfig(ossConfig));
     }

@@ -1,6 +1,7 @@
 package com.buguagaoshu.tiktube.controller;
 
 import com.buguagaoshu.tiktube.service.AdminDashboardService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -11,14 +12,15 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * 管理后台数据概览
  *
- * 全部接口落在 /api/admin/**，已被 AdminInterceptor 覆盖（校验 JWT 的 ADMIN 角色），
- * 因此这里不需要再判权限。全站聚合查询依赖
+ * 全部接口落在 /api/admin/**，由 PermissionInterceptor 按 admin:dashboard:view 权限校验。
+ * 全站聚合查询依赖
  * SQL_upgrade/upgrade-2026-11-13-admin-dashboard-index.sql 的时间索引。
  *
  * @author Pu Zhiwei {@literal puzhiweipuzhiwei@foxmail.com}
  */
 @RestController
 @RequestMapping("/api/admin/dashboard")
+@RequirePermission({"admin:dashboard:view", "admin:access"})
 public class AdminDashboardController {
 
     private final AdminDashboardService adminDashboardService;

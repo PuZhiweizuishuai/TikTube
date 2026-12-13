@@ -61,6 +61,10 @@ public class AdminOverview {
     // ---- 待办 ----
     private long pendingExamine;
 
+    private long pendingComment;
+
+    private long pendingDanmaku;
+
     private long pendingOpinion;
 
     private long blockedUser;

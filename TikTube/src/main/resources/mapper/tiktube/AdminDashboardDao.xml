@@ -69,6 +69,8 @@
                a.favoriteCount  AS favoriteCount,
                a.danmakuCount   AS danmakuCount,
                a.pendingExamine AS pendingExamine,
+               c.pendingComment AS pendingComment,
+               d.pendingDanmaku AS pendingDanmaku,
                o.pendingOpinion AS pendingOpinion
         FROM (
             SELECT COUNT(*)                                            AS userCount,
@@ -86,6 +88,14 @@
             FROM article
             WHERE status = #{status}
         ) a
+        CROSS JOIN (
+            SELECT IFNULL(SUM(CASE WHEN status = -1 THEN 1 ELSE 0 END), 0) AS pendingComment
+            FROM `comment`
+        ) c
+        CROSS JOIN (
+            SELECT IFNULL(SUM(CASE WHEN status = -1 THEN 1 ELSE 0 END), 0) AS pendingDanmaku
+            FROM danmaku
+        ) d
         CROSS JOIN (
             SELECT COUNT(*) AS pendingOpinion
             FROM opinion_table

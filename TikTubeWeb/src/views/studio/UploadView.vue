@@ -34,8 +34,16 @@
         align-tabs="start"
         density="comfortable"
       >
-        <v-tab :value="0" :disabled="isEdit" prepend-icon="mdi-movie-open-outline">视频</v-tab>
-        <v-tab :value="2" :disabled="isEdit" prepend-icon="mdi-file-document-outline">文章</v-tab>
+        <v-tab :value="0" :disabled="isEdit || !canPostVideo" prepend-icon="mdi-movie-open-outline">
+          视频
+        </v-tab>
+        <v-tab
+          :value="2"
+          :disabled="isEdit || !canPostArticle"
+          prepend-icon="mdi-file-document-outline"
+        >
+          文章
+        </v-tab>
       </v-tabs>
 
       <div class="upload-page__body d-flex flex-column flex-lg-row ga-6">
@@ -110,12 +118,18 @@
 <script>
 import UploadVideo from '@/components/upload/UploadVideo.vue'
 import UploadText from '@/components/upload/UploadText.vue'
+import { useUserStore } from '@/stores/userStore'
 
 export default {
   name: 'UploadView',
   components: {
     UploadVideo,
     UploadText,
+  },
+  setup() {
+    return {
+      userStore: useUserStore(),
+    }
   },
   data() {
     return {
@@ -129,6 +143,12 @@ export default {
     isEdit() {
       return this.editCode !== -1
     },
+    canPostVideo() {
+      return this.userStore.hasPermission('post:video')
+    },
+    canPostArticle() {
+      return this.userStore.hasPermission('post:article')
+    },
     doneCount() {
       return this.checklist.filter((item) => item.done).length
     },
@@ -140,6 +160,14 @@ export default {
     // show: 0 视频 / 2 文章；edit: 稿件 id
     this.show = parseInt(this.$route.query.show) === 2 ? 2 : 0
     this.editCode = parseInt(this.$route.query.edit) || -1
+    // 新建稿件时，如果当前类型没有投稿权限，自动切到另一个有权限的类型
+    if (!this.isEdit) {
+      if (this.show === 0 && !this.canPostVideo && this.canPostArticle) {
+        this.show = 2
+      } else if (this.show === 2 && !this.canPostArticle && this.canPostVideo) {
+        this.show = 0
+      }
+    }
   },
   methods: {
     /** 清单项右侧状态：占位宽度固定，避免每行右边缘忽长忽短 */

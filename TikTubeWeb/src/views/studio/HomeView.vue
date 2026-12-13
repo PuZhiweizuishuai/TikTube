@@ -21,6 +21,7 @@
           </v-col>
           <v-col cols="auto" class="d-flex ga-2 flex-wrap">
             <v-btn
+              v-if="canPublish"
               color="primary"
               variant="elevated"
               prepend-icon="mdi-upload"
@@ -279,7 +280,13 @@
             >
               <v-icon icon="mdi-video-off-outline" size="48" color="grey-lighten-1" />
               <div class="text-body-2 text-medium-emphasis mt-3">还没有稿件</div>
-              <v-btn color="primary" variant="tonal" class="mt-4" to="/studio/upload">
+              <v-btn
+                v-if="canPublish"
+                color="primary"
+                variant="tonal"
+                class="mt-4"
+                to="/studio/upload"
+              >
                 发布第一个稿件
               </v-btn>
             </v-sheet>
@@ -381,6 +388,11 @@ const TREND_METRICS = [
 
 const { toast, showErrorMessage } = useMessage()
 const userStore = useUserStore()
+
+/** 拥有任一投稿权限才显示投稿入口 */
+const canPublish = computed(
+  () => userStore.hasPermission('post:video') || userStore.hasPermission('post:article')
+)
 const theme = useTheme()
 
 const loading = ref(true)

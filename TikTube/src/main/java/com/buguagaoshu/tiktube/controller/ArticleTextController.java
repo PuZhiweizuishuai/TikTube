@@ -6,6 +6,7 @@ import com.buguagaoshu.tiktube.entity.ArticleTextEntity;
 import com.buguagaoshu.tiktube.enums.ReturnCodeEnum;
 import com.buguagaoshu.tiktube.repository.APICurrentLimitingRepository;
 import com.buguagaoshu.tiktube.service.ArticleTextService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.IpUtil;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
 import jakarta.servlet.http.HttpServletRequest;
@@ -59,6 +60,7 @@ public class ArticleTextController {
 
 
     @PostMapping("/article/text/update")
+    @RequirePermission("post:manage")
     public ResponseDetails updateText(@Valid @RequestBody TextArticleDto textArticleDto,
                                       HttpServletRequest request) {
         return ResponseDetails.ok(articleTextService.updateText(textArticleDto, request));
@@ -66,6 +68,7 @@ public class ArticleTextController {
 
 
     @PostMapping("/article/text")
+    @RequirePermission("post:article")
     public ResponseDetails saveText(@Valid @RequestBody TextArticleDto textArticleDto,
                                     HttpServletRequest request) {
         return ResponseDetails.ok(articleTextService.saveText(textArticleDto, request));

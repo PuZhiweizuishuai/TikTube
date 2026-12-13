@@ -4,6 +4,7 @@ import com.buguagaoshu.tiktube.cache.CategoryCache;
 import com.buguagaoshu.tiktube.entity.CategoryEntity;
 import com.buguagaoshu.tiktube.service.ArticleService;
 import com.buguagaoshu.tiktube.service.CategoryService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -62,12 +63,14 @@ public class CategoryController {
 
 
     @PostMapping("/api/admin/category/update")
+    @RequirePermission("admin:category:manage")
     public ResponseDetails updateCategory(@RequestBody CategoryEntity categoryEntity) {
         return ResponseDetails.ok().put("data", categoryService.updateCategory(categoryEntity));
     }
 
 
     @PostMapping("/api/admin/category/save")
+    @RequirePermission("admin:category:manage")
     public ResponseDetails saveCategory(@RequestBody CategoryEntity categoryEntity) {
         CategoryEntity category = categoryService.saveCategory(categoryEntity);
         Map<String, Object> info = new HashMap<>();
@@ -78,6 +81,7 @@ public class CategoryController {
 
 
     @PostMapping("/api/admin/category/delete")
+    @RequirePermission("admin:category:manage")
     public ResponseDetails deleteCategory(@RequestBody CategoryEntity categoryEntity) {
         return ResponseDetails.ok().put("data", categoryService.deleteCategory(categoryEntity.getId()));
     }

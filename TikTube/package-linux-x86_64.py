@@ -10,7 +10,7 @@ import zipfile
 # 切换到脚本所在目录
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 
-JAR = os.path.join("target", "tiktube-1.4.0.jar")
+JAR = os.path.join("target", "tiktube-1.5.0.jar")
 
 
 def build():

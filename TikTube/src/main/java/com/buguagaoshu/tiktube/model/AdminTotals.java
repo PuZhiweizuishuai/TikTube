@@ -30,6 +30,12 @@ public class AdminTotals {
     /** 待审核稿件数 */
     private long pendingExamine;
 
+    /** 待审核评论数 */
+    private long pendingComment;
+
+    /** 待审核弹幕数 */
+    private long pendingDanmaku;
+
     /** 未处理举报 / 意见数 */
     private long pendingOpinion;
 }

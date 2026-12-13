@@ -6,6 +6,7 @@ import com.buguagaoshu.tiktube.entity.DanmakuEntity;
 import com.buguagaoshu.tiktube.enums.ExamineTypeEnum;
 import com.buguagaoshu.tiktube.service.ArticleService;
 import com.buguagaoshu.tiktube.service.ExamineService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -55,6 +56,7 @@ public class ExamineController {
 
 
     @PostMapping("/api/admin/examine")
+    @RequirePermission("admin:examine:manage")
     public ResponseDetails examine(@Valid @RequestBody ExamineDto examineDto,
                                    HttpServletRequest request) {
         return ResponseDetails.ok(examineService.examineArticle(examineDto, request));
@@ -62,6 +64,7 @@ public class ExamineController {
 
 
     @PostMapping("/api/admin/examine/comment")
+    @RequirePermission("admin:examine:manage")
     public ResponseDetails examineComment(@RequestBody CommentEntity comment,
                                           HttpServletRequest request) {
         return ResponseDetails.ok(examineService.examineComment(comment, request));
@@ -69,6 +72,7 @@ public class ExamineController {
 
 
     @PostMapping("/api/admin/examine/danmaku")
+    @RequirePermission("admin:examine:manage")
     public ResponseDetails examineDanmaku(@RequestBody DanmakuEntity danmaku,
                                           HttpServletRequest request) {
         return ResponseDetails.ok(examineService.examineDanmaku(danmaku, request));

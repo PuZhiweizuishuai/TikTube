@@ -8,14 +8,18 @@
 import { onMounted } from 'vue'
 import http from '@/api/index'
 import { useThemeSync } from '@/composables/useThemeSync'
+import { useUserStore } from '@/stores/userStore'
 import { useWebInfoStore } from '@/stores/webInfoStore'
 
 // 把 themeStore 同步到 Vuetify / <html>，夜间模式在这里真正生效
 useThemeSync()
 
 const webInfoStore = useWebInfoStore()
+const userStore = useUserStore()
 
 onMounted(async () => {
+  // 角色可能被管理员在别处调整过：每次启动都向后端拉一次最新权限
+  userStore.refreshPermissions()
   try {
     const json = await http.get('/web/info')
     if (json?.data) {

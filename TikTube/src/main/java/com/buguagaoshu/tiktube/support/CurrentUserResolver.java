@@ -1,9 +1,12 @@
 package com.buguagaoshu.tiktube.support;
 
 import com.buguagaoshu.tiktube.exception.UserNotLoginException;
+import com.buguagaoshu.tiktube.service.PermissionService;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
+import com.buguagaoshu.tiktube.vo.UserPermissionSnapshot;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -20,16 +23,22 @@ import org.springframework.stereotype.Component;
 @Component
 public class CurrentUserResolver {
 
+    private final PermissionService permissionService;
+
+    @Autowired
+    public CurrentUserResolver(PermissionService permissionService) {
+        this.permissionService = permissionService;
+    }
+
     /**
      * 解析当前请求的用户信息，未登录返回匿名用户。
-     * userId 与 role 一次性解析完成，避免重复读取 JWT。
+     * 用户 ID 与角色、权限一次性解析完成，权限来自数据库并带短时缓存。
      */
     public CurrentUser resolve(HttpServletRequest request) {
         if (request == null) {
             return CurrentUser.anonymous();
         }
-        long userId = CurrentUser.ANONYMOUS_ID;
-        String role = null;
+        long userId;
         try {
             userId = JwtUtil.getUserId(request);
         } catch (UserNotLoginException ignored) {
@@ -39,12 +48,18 @@ public class CurrentUserResolver {
             log.warn("解析当前用户 ID 失败，按未登录处理: {}", e.getMessage());
             return CurrentUser.anonymous();
         }
-        try {
-            role = JwtUtil.getRole(request);
-        } catch (RuntimeException e) {
-            log.warn("解析当前用户角色失败，按普通用户处理: {}", e.getMessage());
+        if (userId == CurrentUser.ANONYMOUS_ID) {
+            return CurrentUser.anonymous();
         }
-        return CurrentUser.of(userId, role);
+        UserPermissionSnapshot snapshot;
+        try {
+            snapshot = permissionService.snapshotOf(userId);
+        } catch (RuntimeException e) {
+            log.warn("解析用户 {} 的权限失败，按无权限处理: {}", userId, e.getMessage());
+            snapshot = UserPermissionSnapshot.EMPTY;
+        }
+        String primaryRole = snapshot.roles().isEmpty() ? null : snapshot.roles().getFirst().getRoleCode();
+        return CurrentUser.of(userId, primaryRole, snapshot.permissions());
     }
 
     /** 当前用户 ID，未登录返回 -1 */
@@ -61,17 +76,17 @@ public class CurrentUserResolver {
         return resolve(request).isLogin();
     }
 
-    /** 是否为管理员（未登录返回 false，不再抛异常） */
+    /** 是否拥有全部内容管理能力（原「是否管理员」语义） */
     public boolean isAdmin(HttpServletRequest request) {
         return resolve(request).isAdmin();
     }
 
-    /** 当前角色，未登录返回 null */
+    /** 当前主角色，未登录返回 null；仅用于展示 */
     public String currentRoleOrNull(HttpServletRequest request) {
         return resolve(request).getRole();
     }
 
-    /** 是否为资源所有者或管理员 */
+    /** 是否为资源所有者或内容管理员 */
     public boolean isOwnerOrAdmin(Long ownerId, HttpServletRequest request) {
         return resolve(request).isOwnerOrAdmin(ownerId);
     }

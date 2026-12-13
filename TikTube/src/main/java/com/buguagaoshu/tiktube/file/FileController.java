@@ -7,6 +7,7 @@ import com.buguagaoshu.tiktube.repository.FileRepository;
 import com.buguagaoshu.tiktube.repository.impl.FileRepositoryInOSS;
 import com.buguagaoshu.tiktube.service.ArticleService;
 import com.buguagaoshu.tiktube.service.FileTableService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.AesUtil;
 import com.buguagaoshu.tiktube.utils.FileUtils;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
@@ -86,6 +87,7 @@ public class FileController {
     /* ------------------------------------------------ 上传 ------------------------------------------------ */
 
     @PostMapping("/api/upload/article")
+    @RequirePermission({"upload:file", "post:article"})
     @ResponseBody
     public VditorFiles save(@RequestParam(value = "file[]") MultipartFile[] files,
                             HttpServletRequest request) {
@@ -93,6 +95,7 @@ public class FileController {
     }
 
     @PostMapping("/api/upload/video")
+    @RequirePermission({"upload:file", "post:video"})
     @ResponseBody
     public ResponseDetails saveVideo(@RequestParam(value = "file[]") MultipartFile[] files,
                                      HttpServletRequest request) {
@@ -100,6 +103,7 @@ public class FileController {
     }
 
     @PostMapping("/api/upload/photo")
+    @RequirePermission({"upload:file", "post:video"})
     @ResponseBody
     public ResponseDetails savePhoto(@RequestParam(value = "file[]") MultipartFile[] files,
                                      HttpServletRequest request) {
@@ -112,6 +116,7 @@ public class FileController {
      * 而文章投稿是所有登录用户都能用的，所以封面单独走这条只做登录校验、并限制 2MB 的通道。
      */
     @PostMapping("/api/upload/article/cover")
+    @RequirePermission({"upload:file", "post:article"})
     @ResponseBody
     public ResponseDetails saveArticleCover(@RequestParam(value = "file[]") MultipartFile[] files,
                                             HttpServletRequest request) {
@@ -119,6 +124,7 @@ public class FileController {
     }
 
     @PostMapping("/api/upload/avatar")
+    @RequirePermission("upload:profile")
     @ResponseBody
     public ResponseDetails saveAvatar(@RequestParam(value = "file[]") MultipartFile[] files,
                                       HttpServletRequest request) {
@@ -126,6 +132,7 @@ public class FileController {
     }
 
     @PostMapping("/api/upload/top")
+    @RequirePermission("upload:profile")
     @ResponseBody
     public ResponseDetails saveTop(@RequestParam(value = "file[]") MultipartFile[] files,
                                    HttpServletRequest request) {

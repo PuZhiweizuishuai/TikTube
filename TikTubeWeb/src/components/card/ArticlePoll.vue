@@ -59,7 +59,7 @@ const canCreate = computed(
   () =>
     !poll.value &&
     userStore.isLogin &&
-    (userStore.isAdmin ||
+    (userStore.hasPermission('content:manage:any') ||
       (Number(props.authorId) > 0 &&
         Number(userStore.userData?.id) === Number(props.authorId)))
 )

@@ -148,7 +148,8 @@ const router = createRouter({
           component: () => import('@/views/studio/UploadView.vue'),
           meta: {
             title: '投稿',
-            requireAuth: true
+            requireAuth: true,
+            anyPermission: ['post:video', 'post:article', 'post:manage']
           }
         },
         {
@@ -194,7 +195,7 @@ const router = createRouter({
           meta: {
             title: '管理中心',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:access'
           }
         },
         {
@@ -204,7 +205,7 @@ const router = createRouter({
           meta: {
             title: 'AI模型管理',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:ai:view'
           }
         },
         {
@@ -214,7 +215,7 @@ const router = createRouter({
           meta: {
             title: '运行状态',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:system:view'
           }
         },
         {
@@ -224,7 +225,7 @@ const router = createRouter({
           meta: {
             title: '邀请码',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:invitation:view'
           }
         },
         {
@@ -234,7 +235,7 @@ const router = createRouter({
           meta: {
             title: '网页设置',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:setting:view'
           }
         },
         {
@@ -244,7 +245,7 @@ const router = createRouter({
           meta: {
             title: '内容审核',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:examine:manage'
           }
         },
         {
@@ -254,7 +255,7 @@ const router = createRouter({
           meta: {
             title: '稿件列表',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:article:view'
           }
         },
         {
@@ -264,7 +265,7 @@ const router = createRouter({
           meta: {
             title: '文件列表',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:file:view'
           }
         },
         {
@@ -274,7 +275,7 @@ const router = createRouter({
           meta: {
             title: '对象存储管理',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:oss:view'
           }
         },
         {
@@ -284,7 +285,7 @@ const router = createRouter({
           meta: {
             title: '举报与意见反馈',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:opinion:view'
           }
         },
         {
@@ -294,7 +295,7 @@ const router = createRouter({
           meta: {
             title: '广告公告管理',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:ads:view'
           }
         },
         {
@@ -304,7 +305,7 @@ const router = createRouter({
           meta: {
             title: '用户列表',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:user:view'
           }
         },
         {
@@ -314,7 +315,7 @@ const router = createRouter({
           meta: {
             title: '弹幕管理',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:danmaku:view'
           }
         },
         {
@@ -324,7 +325,7 @@ const router = createRouter({
           meta: {
             title: '评论管理',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:comment:view'
           }
         },
         {
@@ -334,7 +335,17 @@ const router = createRouter({
           meta: {
             title: '分类管理',
             requireAuth: true,
-            requireAdmin: true
+            permission: 'admin:category:manage'
+          }
+        },
+        {
+          path: '/admin/role',
+          name: 'RoleManage',
+          component: () => import('@/views/admin/RoleManageView.vue'),
+          meta: {
+            title: '角色权限',
+            requireAuth: true,
+            permission: 'admin:role:view'
           }
         }
       ]
@@ -434,7 +445,7 @@ function restoreScrollPosition(to, savedPosition, timeout = 4000) {
 router.beforeEach((to, from, next) => {
   let siteTitle = 'TikTube'
   let isLogin = false
-  let isAdmin = false
+  let hasPermission = () => false
 
   try {
     // Pinia 在 main.js 中最先安装，这里拿到的 store 已经是 rehydrate 之后的状态
@@ -442,7 +453,7 @@ router.beforeEach((to, from, next) => {
     const userStore = useUserStore()
     siteTitle = webInfoStore.getName || 'TikTube'
     isLogin = userStore.isLogin
-    isAdmin = userStore.isAdmin
+    hasPermission = userStore.hasPermission
   } catch (e) {
     // Pinia 尚未就绪（极端情况）：放行非鉴权页面，鉴权页面退回登录
     console.warn('[router] 读取 store 失败，按未登录处理', e)
@@ -459,7 +470,11 @@ router.beforeEach((to, from, next) => {
     return next({ path: '/login', query: { redirect: to.fullPath } })
   }
 
-  if (to.meta.requireAdmin && !isAdmin) {
+  if (to.meta.permission && !hasPermission(to.meta.permission)) {
+    return next({ path: '/' })
+  }
+
+  if (to.meta.anyPermission && !to.meta.anyPermission.some((code) => hasPermission(code))) {
     return next({ path: '/' })
   }
 

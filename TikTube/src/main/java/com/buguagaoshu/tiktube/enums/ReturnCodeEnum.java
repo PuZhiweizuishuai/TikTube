@@ -40,7 +40,11 @@ public enum ReturnCodeEnum {
     NEED_EXAM(1020, "内容需要审核"),
     REPEATED_REPORTING(1021, "重复举报！"),
     COUNT_LIMIT(1022, "次数过多，请稍后重试"),
-    POST_NOT_OPEN(1023, "管理员未开放该功能，请联系管理员！"),
+    ROLE_NOT_FOUND(1024, "角色不存在"),
+    ROLE_CODE_EXISTS(1025, "角色标识已存在"),
+    ROLE_BUILT_IN(1026, "内置角色不允许该操作"),
+    ROLE_HAS_USERS(1027, "角色仍有用户绑定，不能删除"),
+    ROLE_LAST_ADMIN(1028, "系统必须保留至少一个管理员"),
 
     LACK_ID(4000, "缺少ID"),
     NOT_RUN(4001, "没有在运行"),

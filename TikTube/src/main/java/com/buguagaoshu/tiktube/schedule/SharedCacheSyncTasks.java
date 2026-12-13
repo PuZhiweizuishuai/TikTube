@@ -9,6 +9,7 @@ import com.buguagaoshu.tiktube.service.AIConfigServer;
 import com.buguagaoshu.tiktube.service.AdvertisementService;
 import com.buguagaoshu.tiktube.service.ArticleService;
 import com.buguagaoshu.tiktube.service.CategoryService;
+import com.buguagaoshu.tiktube.service.PermissionService;
 import com.buguagaoshu.tiktube.service.WebConfigService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,7 +45,8 @@ public class SharedCacheSyncTasks {
                                 WebConfigService webConfigService,
                                 AIConfigServer aiConfigServer,
                                 AdvertisementService advertisementService,
-                                FileRepositoryInOSS fileRepositoryInOSS) {
+                                FileRepositoryInOSS fileRepositoryInOSS,
+                                PermissionService permissionService) {
         this.versionStore = versionStore;
         // 重建方式与各缓存首次加载的方式保持一致，回源取数即可，不需要从 Redis 搬运内容
         reloaders.put(SharedCache.HOT_RANKING, () -> {
@@ -69,6 +71,11 @@ public class SharedCacheSyncTasks {
         });
         reloaders.put(SharedCache.OSS_CONFIG, () -> {
             fileRepositoryInOSS.updateS3Client();
+            return true;
+        });
+        // 权限缓存是按用户的，其他实例只广播了「角色或授权变了」，本地直接整体清空即可
+        reloaders.put(SharedCache.RBAC, () -> {
+            permissionService.clearLocalCache();
             return true;
         });
     }

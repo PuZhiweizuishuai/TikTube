@@ -24,6 +24,7 @@
           color="white"
           prepend-icon="mdi-account-plus"
           variant="elevated"
+          :disabled="!canManageUsers"
           @click="openAddUserDialog"
           rounded="pill"
           class="mr-2"
@@ -89,33 +90,38 @@
             </div>
           </template>
 
-          <template #[`item.userRoleEntity.role`]="{ item }">
-            <v-chip
-              :color="getRoleColor(item.userRoleEntity.role)"
-              size="small"
-              class="text-white font-weight-medium"
-              variant="elevated"
-              @click="openRoleDialog(item)"
-              rounded="pill"
-            >
-              {{ getRoleName(item.userRoleEntity.role) }}
-            </v-chip>
+          <template #[`item.roles`]="{ item }">
+            <div class="d-flex flex-wrap ga-1 justify-center">
+              <v-chip
+                v-for="role in item.roles || []"
+                :key="role.roleId"
+                :color="getRoleColor(role.roleCode)"
+                size="small"
+                class="text-white font-weight-medium"
+                variant="elevated"
+                @click="canAssignRoles && openRoleDialog(item)"
+                rounded="pill"
+              >
+                {{ role.roleName }}
+              </v-chip>
+              <span v-if="!item.roles || item.roles.length === 0" class="text-caption text-grey">
+                未分配
+              </span>
+            </div>
           </template>
 
-          <template #[`item.vipTime`]="{ item }">
-            <div v-if="item.userRoleEntity.role === 'ROLE_VIP'" class="d-flex flex-column">
-              <div class="d-flex align-center">
-                <v-icon size="small" color="amber-darken-2" class="mr-1">mdi-calendar-start</v-icon>
-                <span class="text-caption">{{ formatDate(item.userRoleEntity.vipStartTime) }}</span>
-              </div>
-              <div class="d-flex align-center mt-1">
+          <template #[`item.roleExpire`]="{ item }">
+            <div v-if="expiringRoles(item).length > 0" class="d-flex flex-column">
+              <div
+                v-for="role in expiringRoles(item)"
+                :key="role.roleId"
+                class="d-flex align-center justify-center"
+              >
                 <v-icon size="small" color="amber-darken-2" class="mr-1">mdi-calendar-end</v-icon>
-                <span class="text-caption">{{ formatDate(item.userRoleEntity.vipStopTime) }}</span>
+                <span class="text-caption">{{ role.roleName }}：{{ formatDate(role.expireTime) }}</span>
               </div>
             </div>
-            <div v-else>
-              <v-icon color="grey-lighten-1">mdi-minus</v-icon>
-            </div>
+            <v-icon v-else color="grey-lighten-1">mdi-minus</v-icon>
           </template>
 
           <template #[`item.status`]="{ item }">
@@ -230,105 +236,67 @@
 
           <v-divider class="mb-4"></v-divider>
 
-          <div class="font-weight-medium mb-3">选择用户角色</div>
-          <v-radio-group v-model="selectedRole" class="mb-6">
-            <v-row>
-              <v-col cols="4">
-                <v-radio value="ROLE_USER">
-                  <template #label>
-                    <div class="d-flex align-center">
-                      <v-icon color="blue" class="mr-1">mdi-account</v-icon>
-                      <span>普通用户</span>
-                    </div>
-                  </template>
-                </v-radio>
-              </v-col>
-              <v-col cols="4">
-                <v-radio value="ROLE_VIP">
-                  <template #label>
-                    <div class="d-flex align-center">
-                      <v-icon color="amber-darken-2" class="mr-1">mdi-crown</v-icon>
-                      <span>VIP用户</span>
-                    </div>
-                  </template>
-                </v-radio>
-              </v-col>
-              <v-col cols="4">
-                <v-radio value="ROLE_ADMIN">
-                  <template #label>
-                    <div class="d-flex align-center">
-                      <v-icon color="red" class="mr-1">mdi-shield-account</v-icon>
-                      <span>管理员</span>
-                    </div>
-                  </template>
-                </v-radio>
-              </v-col>
-            </v-row>
-          </v-radio-group>
+          <div class="font-weight-medium mb-1">用户角色（可多选，权限取并集）</div>
+          <div class="text-caption text-medium-emphasis mb-3">
+            普通用户是基础角色，始终保留；其他角色可单独设置到期时间，留空表示永久。
+          </div>
 
-          <v-expand-transition>
-            <div v-if="selectedRole !== 'ROLE_USER'" class="date-pickers-container">
-              <div class="font-weight-medium mb-3">
-                <v-icon color="primary" class="mr-1">mdi-calendar-clock</v-icon>
-                设置有效期
+          <v-progress-linear v-if="rolesLoading" indeterminate color="primary" class="mb-3" />
+
+          <div v-else class="role-assignment-list">
+            <div v-for="role in rolesList" :key="role.id" class="role-assignment-item">
+              <v-checkbox
+                v-model="assignedRoleIds"
+                :value="role.id"
+                :disabled="role.roleCode === 'ROLE_USER'"
+                density="comfortable"
+                hide-details
+              >
+                <template #label>
+                  <div class="d-flex align-center">
+                    <v-icon :color="getRoleColor(role.roleCode)" size="small" class="mr-2">
+                      {{ roleIcon(role.roleCode) }}
+                    </v-icon>
+                    <span class="font-weight-medium">{{ role.roleName }}</span>
+                    <span class="text-caption text-medium-emphasis ml-2">{{ role.roleCode }}</span>
+                    <v-chip v-if="role.builtIn === 1" size="x-small" class="ml-2">内置</v-chip>
+                  </div>
+                </template>
+              </v-checkbox>
+
+              <div
+                v-if="assignedRoleIds.includes(role.id) && role.roleCode !== 'ROLE_USER'"
+                class="pl-10 pb-2"
+              >
+                <v-menu
+                  v-model="roleDateMenus[role.id]"
+                  :close-on-content-click="false"
+                  transition="scale-transition"
+                  min-width="auto"
+                >
+                  <template #activator="{ props }">
+                    <v-text-field
+                      v-model="roleExpiry[role.id]"
+                      :label="`${role.roleName} 到期日期（留空永久）`"
+                      readonly
+                      clearable
+                      v-bind="props"
+                      prepend-inner-icon="mdi-calendar-end"
+                      variant="outlined"
+                      density="compact"
+                      hide-details
+                      class="mt-2"
+                    ></v-text-field>
+                  </template>
+                  <v-date-picker
+                    v-model="roleExpiry[role.id]"
+                    @update:model-value="roleDateMenus[role.id] = false"
+                    color="primary"
+                  ></v-date-picker>
+                </v-menu>
               </div>
-              <v-row>
-                <v-col cols="6">
-                  <v-menu
-                    v-model="startDateMenu"
-                    :close-on-content-click="false"
-                    transition="scale-transition"
-                    min-width="auto"
-                  >
-                    <template #activator="{ props }">
-                      <v-text-field
-                        v-model="startDate"
-                        label="开始日期"
-                        readonly
-                        v-bind="props"
-                        prepend-inner-icon="mdi-calendar-start"
-                        variant="outlined"
-                        density="comfortable"
-                        hide-details
-                      ></v-text-field>
-                    </template>
-                    <v-date-picker
-                      v-model="startDate"
-                      @update:model-value="startDateMenu = false"
-                      color="primary"
-                    ></v-date-picker>
-                  </v-menu>
-                </v-col>
-
-                <v-col cols="6">
-                  <v-menu
-                    v-model="endDateMenu"
-                    :close-on-content-click="false"
-                    transition="scale-transition"
-                    min-width="auto"
-                  >
-                    <template #activator="{ props }">
-                      <v-text-field
-                        v-model="endDate"
-                        label="结束日期"
-                        readonly
-                        v-bind="props"
-                        prepend-inner-icon="mdi-calendar-end"
-                        variant="outlined"
-                        density="comfortable"
-                        hide-details
-                      ></v-text-field>
-                    </template>
-                    <v-date-picker
-                      v-model="endDate"
-                      @update:model-value="endDateMenu = false"
-                      color="primary"
-                    ></v-date-picker>
-                  </v-menu>
-                </v-col>
-              </v-row>
             </div>
-          </v-expand-transition>
+          </div>
         </v-card-text>
 
         <v-card-actions class="pa-4">
@@ -339,6 +307,7 @@
             variant="elevated"
             @click="updateUserRole"
             :loading="updateRoleLoading"
+            :disabled="!canAssignRoles"
             rounded="lg"
             prepend-icon="mdi-content-save"
           >
@@ -543,92 +512,66 @@
 
             <v-row class="mt-2">
               <v-col cols="12">
-                <div class="d-flex align-center mb-3">
-                  <div class="text-subtitle-1 font-weight-medium">用户角色</div>
-                  <v-spacer></v-spacer>
-                  <v-chip-group
-                    v-model="newUser.role"
-                    mandatory
-                    selected-class="bg-primary text-white"
-                  >
-                    <v-chip value="ROLE_USER" filter variant="outlined" class="mr-2">
-                      <v-icon start>mdi-account</v-icon>
-                      普通用户
-                    </v-chip>
-                    <v-chip value="ROLE_VIP" filter variant="outlined" class="mr-2">
-                      <v-icon start>mdi-crown</v-icon>
-                      VIP用户
-                    </v-chip>
-                    <v-chip value="ROLE_ADMIN" filter variant="outlined">
-                      <v-icon start>mdi-shield-account</v-icon>
-                      管理员
-                    </v-chip>
-                  </v-chip-group>
-                </div>
+                <v-select
+                  v-model="newUser.roleCode"
+                  :items="rolesList"
+                  item-title="roleName"
+                  item-value="roleCode"
+                  label="初始角色"
+                  hint="普通用户会自动绑定；选择其他角色时可设置到期时间"
+                  persistent-hint
+                  variant="outlined"
+                  density="comfortable"
+                  prepend-inner-icon="mdi-shield-account-outline"
+                >
+                  <template #item="{ item, props }">
+                    <v-list-item v-bind="props">
+                      <template #prepend>
+                        <v-icon :color="getRoleColor(item.raw.roleCode)">
+                          {{ roleIcon(item.raw.roleCode) }}
+                        </v-icon>
+                      </template>
+                      <template #subtitle>{{ item.raw.roleCode }}</template>
+                    </v-list-item>
+                  </template>
+                </v-select>
               </v-col>
             </v-row>
 
             <v-expand-transition>
-              <div v-if="newUser.role !== 'ROLE_USER'" class="date-pickers-container mt-4">
+              <div
+                v-if="newUser.roleCode && newUser.roleCode !== 'ROLE_USER'"
+                class="date-pickers-container mt-4"
+              >
                 <div class="font-weight-medium mb-3">
                   <v-icon color="primary" class="mr-1">mdi-calendar-clock</v-icon>
-                  设置角色有效期
+                  设置角色到期时间（留空永久）
                 </div>
-                <v-row>
-                  <v-col cols="6">
-                    <v-menu
-                      v-model="newUserStartDateMenu"
-                      :close-on-content-click="false"
-                      transition="scale-transition"
-                      min-width="auto"
-                    >
-                      <template #activator="{ props }">
-                        <v-text-field
-                          v-model="newUser.startDate"
-                          label="开始日期"
-                          readonly
-                          v-bind="props"
-                          prepend-inner-icon="mdi-calendar-start"
-                          variant="outlined"
-                          density="comfortable"
-                          hide-details
-                        ></v-text-field>
-                      </template>
-                      <v-date-picker
-                        v-model="newUser.startDate"
-                        @update:model-value="newUserStartDateMenu = false"
-                        color="primary"
-                      ></v-date-picker>
-                    </v-menu>
-                  </v-col>
-
-                  <v-col cols="6">
-                    <v-menu
-                      v-model="newUserEndDateMenu"
-                      :close-on-content-click="false"
-                      transition="scale-transition"
-                      min-width="auto"
-                    >
-                      <template #activator="{ props }">
-                        <v-text-field
-                          v-model="newUser.endDate"
-                          label="结束日期"
-                          readonly
-                          v-bind="props"
-                          prepend-inner-icon="mdi-calendar-end"
-                          variant="outlined"
-                          density="comfortable"
-                          hide-details
-                        ></v-text-field>
-                      </template>
-                      <v-date-picker
-                        v-model="newUser.endDate"
-                        @update:model-value="newUserEndDateMenu = false"
-                        color="primary"
-                      ></v-date-picker>
-                    </v-menu>
-                  </v-col>
-                </v-row>
+                <v-menu
+                  v-model="newUserExpireMenu"
+                  :close-on-content-click="false"
+                  transition="scale-transition"
+                  min-width="auto"
+                >
+                  <template #activator="{ props }">
+                    <v-text-field
+                      v-model="newUser.expireDate"
+                      label="到期日期"
+                      readonly
+                      clearable
+                      v-bind="props"
+                      prepend-inner-icon="mdi-calendar-end"
+                      variant="outlined"
+                      density="comfortable"
+                      hide-details
+                    ></v-text-field>
+                  </template>
+                  <v-date-picker
+                    v-model="newUser.expireDate"
+                    @update:model-value="newUserExpireMenu = false"
+                    color="primary"
+                  ></v-date-picker>
+                </v-menu>
               </div>
             </v-expand-transition>
           </v-form>
@@ -796,6 +739,7 @@
 import AppSnackbar from '@/components/common/AppSnackbar.vue'
 import Pagination from '@/components/common/Pagination.vue'
 import { useMessage } from '@/composables/useMessage'
+import { useUserStore } from '@/stores/userStore'
 import { formatDate } from '@/utils/format'
 
 export default {
@@ -807,6 +751,7 @@ export default {
     return {
       toast,
       showMessage,
+      userStore: useUserStore(),
       // 模板里直接使用格式化函数
       formatDate,
     }
@@ -828,20 +773,20 @@ export default {
         { title: '注册时间', key: 'createTime', align: 'start', sortable: true },
         { title: '投稿数量', key: 'submitCount', align: 'center', sortable: true, width: '100px' },
         { title: '粉丝数量', key: 'fansCount', align: 'center', sortable: true, width: '100px' },
-        { title: '用户角色', key: 'userRoleEntity.role', align: 'center', sortable: true },
+        { title: '用户角色', key: 'roles', align: 'center', sortable: false },
         { title: '用户状态', key: 'status', align: 'center', width: '100px' },
-        { title: 'VIP期限', key: 'vipTime', align: 'center' },
+        { title: '角色有效期', key: 'roleExpire', align: 'center', sortable: false },
         { title: '操作', key: 'actions', align: 'center', sortable: false, width: '100px' },
       ],
 
       // 角色设置相关
       roleDialog: false,
       selectedUser: null,
-      selectedRole: 'ROLE_USER',
-      startDate: null,
-      endDate: null,
-      startDateMenu: false,
-      endDateMenu: false,
+      rolesList: [],
+      rolesLoading: false,
+      assignedRoleIds: [],
+      roleExpiry: {},
+      roleDateMenus: {},
       updateRoleLoading: false,
 
       // 重置密码相关
@@ -865,17 +810,26 @@ export default {
         phone: '',
         username: '',
         password: '',
-        role: 'ROLE_USER',
-        startDate: null,
-        endDate: null,
+        roleCode: 'ROLE_USER',
+        expireDate: null,
       },
-      newUserStartDateMenu: false,
-      newUserEndDateMenu: false,
+      newUserExpireMenu: false,
     }
   },
   created() {
     this.fetchUsers()
+    if (this.canAssignRoles) {
+      this.fetchRoles()
+    }
     this.initNewUserDates()
+  },
+  computed: {
+    canAssignRoles() {
+      return this.userStore.hasPermission('admin:user:role')
+    },
+    canManageUsers() {
+      return this.userStore.hasPermission('admin:user:manage')
+    },
   },
   methods: {
     fetchUsers() {
@@ -930,8 +884,8 @@ export default {
         return `${Math.floor(diffInSeconds / 31536000)}年前`
       }
     },
-    getRoleColor(role) {
-      switch (role) {
+    getRoleColor(roleCode) {
+      switch (roleCode) {
         case 'ROLE_ADMIN':
           return 'red'
         case 'ROLE_VIP':
@@ -940,37 +894,64 @@ export default {
           return 'blue'
       }
     },
-    getRoleName(role) {
-      switch (role) {
+    roleIcon(roleCode) {
+      switch (roleCode) {
         case 'ROLE_ADMIN':
-          return '管理员'
+          return 'mdi-shield-account'
         case 'ROLE_VIP':
-          return 'VIP用户'
+          return 'mdi-crown'
         default:
-          return '普通用户'
+          return 'mdi-account'
       }
     },
+    expiringRoles(item) {
+      return (item.roles || []).filter((role) => role.expireTime)
+    },
+    fetchRoles() {
+      this.httpGet('/admin/role/list', (json) => {
+        this.rolesList = json?.data || []
+      })
+    },
     openRoleDialog(user) {
+      if (!this.canAssignRoles) {
+        this.showMessage('你没有分配用户角色的权限', 'warning')
+        return
+      }
       this.selectedUser = user
-      this.selectedRole = user.userRoleEntity ? user.userRoleEntity.role : 'ROLE_USER'
-
-      // 设置时间
-      if (user.userRoleEntity && user.userRoleEntity.vipStartTime) {
-        this.startDate = this.formatDateForPicker(user.userRoleEntity.vipStartTime)
-      } else {
-        this.startDate = this.formatDateForPicker(new Date())
-      }
-
-      if (user.userRoleEntity && user.userRoleEntity.vipStopTime) {
-        this.endDate = this.formatDateForPicker(user.userRoleEntity.vipStopTime)
-      } else {
-        // 默认结束日期为当前日期加一年
-        const oneYearLater = new Date()
-        oneYearLater.setFullYear(oneYearLater.getFullYear() + 1)
-        this.endDate = this.formatDateForPicker(oneYearLater)
-      }
-
+      this.assignedRoleIds = []
+      this.roleExpiry = {}
+      this.roleDateMenus = {}
+      this.rolesLoading = true
       this.roleDialog = true
+      // 先用列表里的角色回填，接口返回后再以最新数据覆盖
+      this.applyUserRoles(user.roles || [])
+      this.httpGet(
+        `/admin/user/roles/${user.id}`,
+        (json) => {
+          this.applyUserRoles(json?.data || [])
+          this.rolesLoading = false
+        },
+        () => {
+          this.rolesLoading = false
+        }
+      )
+    },
+    applyUserRoles(roles) {
+      const assigned = []
+      const expiry = {}
+      for (const role of roles) {
+        assigned.push(role.roleId)
+        if (role.expireTime) {
+          expiry[role.roleId] = this.formatDateForPicker(role.expireTime)
+        }
+      }
+      // 普通用户是基础角色，始终保留
+      const baseRole = this.rolesList.find((role) => role.roleCode === 'ROLE_USER')
+      if (baseRole && !assigned.includes(baseRole.id)) {
+        assigned.push(baseRole.id)
+      }
+      this.assignedRoleIds = assigned
+      this.roleExpiry = expiry
     },
     formatDateForPicker(timestamp) {
       const date = new Date(timestamp)
@@ -980,40 +961,46 @@ export default {
     },
     updateUserRole() {
       if (!this.selectedUser) return
-
-      // 构建更新数据
-      const roleData = {
-        userid: this.selectedUser.id,
-        role: this.selectedRole,
+      if (this.rolesList.length === 0) {
+        this.showMessage('角色列表尚未加载，请刷新后重试', 'error')
+        return
       }
 
-      if (this.selectedRole !== 'ROLE_USER') {
-        if (!this.startDate || !this.endDate) {
-          this.showMessage('请设置开始和结束日期', 'error')
-          return
+      const roles = []
+      for (const roleId of this.assignedRoleIds) {
+        const role = this.rolesList.find((item) => item.id === roleId)
+        if (!role) continue
+        let expireTime = null
+        if (role.roleCode !== 'ROLE_USER' && this.roleExpiry[roleId]) {
+          const end = new Date(this.roleExpiry[roleId])
+          end.setHours(23, 59, 59, 999)
+          expireTime = end.getTime()
+          if (expireTime <= Date.now()) {
+            this.showMessage(`角色「${role.roleName}」的到期时间必须晚于当前时间`, 'error')
+            return
+          }
         }
-
-        roleData.vipStartTime = new Date(this.startDate).getTime()
-        roleData.vipStopTime = new Date(this.endDate).getTime()
-
-        if (roleData.vipStartTime >= roleData.vipStopTime) {
-          this.showMessage('结束日期必须晚于开始日期', 'error')
-          return
-        }
+        roles.push({ roleId, expireTime })
       }
 
-      // 发送更新请求
       this.updateRoleLoading = true
-      this.httpPost('/admin/user/update/role', roleData, (json) => {
-        if (json.data != null) {
-          this.showMessage('用户角色更新成功', 'success')
-          this.fetchUsers() // 刷新列表
-        } else {
-          this.showMessage('用户角色更新失败', 'error')
+      this.httpPost(
+        '/admin/user/roles',
+        { userId: this.selectedUser.id, roles },
+        (json) => {
+          this.updateRoleLoading = false
+          if (json?.status === 200) {
+            this.showMessage('用户角色更新成功', 'success')
+            this.fetchUsers()
+            this.roleDialog = false
+          } else {
+            this.showMessage(json?.message || '用户角色更新失败', 'error')
+          }
+        },
+        () => {
+          this.updateRoleLoading = false
         }
-        this.updateRoleLoading = false
-        this.roleDialog = false
-      })
+      )
     },
     openResetPasswordDialog(user) {
       this.selectedUser = user
@@ -1116,22 +1103,21 @@ export default {
       )
     },
     openAddUserDialog() {
+      if (!this.canManageUsers) {
+        this.showMessage('你没有新增用户的权限', 'warning')
+        return
+      }
       this.initNewUserDates()
       this.addUserDialog = true
     },
     initNewUserDates() {
-      const now = new Date()
-      const oneYearLater = new Date()
-      oneYearLater.setFullYear(now.getFullYear() + 1)
-
       this.newUser = {
         mail: '',
         phone: '',
         username: '',
         password: '',
-        role: 'ROLE_USER',
-        startDate: this.formatDateForPicker(now),
-        endDate: this.formatDateForPicker(oneYearLater),
+        roleCode: 'ROLE_USER',
+        expireDate: null,
       }
     },
     addUser() {
@@ -1156,17 +1142,13 @@ export default {
         return
       }
 
-      if (this.newUser.role !== 'ROLE_USER') {
-        if (!this.newUser.startDate || !this.newUser.endDate) {
-          this.showMessage('请设置角色有效期', 'error')
-          return
-        }
-
-        const startTime = new Date(this.newUser.startDate).getTime()
-        const endTime = new Date(this.newUser.endDate).getTime()
-
-        if (startTime >= endTime) {
-          this.showMessage('结束日期必须晚于开始日期', 'error')
+      let expireTime = null
+      if (this.newUser.roleCode && this.newUser.roleCode !== 'ROLE_USER' && this.newUser.expireDate) {
+        const end = new Date(this.newUser.expireDate)
+        end.setHours(23, 59, 59, 999)
+        expireTime = end.getTime()
+        if (expireTime <= Date.now()) {
+          this.showMessage('角色到期时间必须晚于当前时间', 'error')
           return
         }
       }
@@ -1177,12 +1159,8 @@ export default {
         phone: this.newUser.phone || '',
         username: this.newUser.username,
         password: this.newUser.password,
-        role: this.newUser.role,
-      }
-
-      if (this.newUser.role !== 'ROLE_USER') {
-        userData.vipStartTime = new Date(this.newUser.startDate).getTime()
-        userData.vipStopTime = new Date(this.newUser.endDate).getTime()
+        roleCode: this.newUser.roleCode,
+        expireTime,
       }
 
       //this.addUserLoading = true
@@ -1220,6 +1198,19 @@ export default {
   padding: 16px;
   background-color: #f5f5f5;
   border-radius: 8px;
+}
+
+.role-assignment-list {
+  max-height: 360px;
+  overflow-y: auto;
+}
+
+.role-assignment-item {
+  border-bottom: 1px solid #eeeeee;
+}
+
+.role-assignment-item:last-child {
+  border-bottom: none;
 }
 
 .password-display {

@@ -4,6 +4,7 @@ import com.buguagaoshu.tiktube.cache.AdsCountRecorder;
 import com.buguagaoshu.tiktube.cache.AdvertisementCache;
 import com.buguagaoshu.tiktube.entity.AdvertisementEntity;
 import com.buguagaoshu.tiktube.service.AdvertisementService;
+import com.buguagaoshu.tiktube.support.RequirePermission;
 import com.buguagaoshu.tiktube.utils.IpUtil;
 import com.buguagaoshu.tiktube.utils.JwtUtil;
 import com.buguagaoshu.tiktube.vo.ResponseDetails;
@@ -49,6 +50,7 @@ public class AdvertisementController {
     }
 
     @PostMapping("/admin/ads/save")
+    @RequirePermission("admin:ads:manage")
     public ResponseDetails save(@Valid @RequestBody AdvertisementEntity advertisement,
                                 HttpServletRequest request) {
         return ResponseDetails.ok().put("data", advertisementService.save(advertisement, JwtUtil.getUserId(request)));
@@ -56,6 +58,7 @@ public class AdvertisementController {
 
 
     @PostMapping("/admin/ads/update")
+    @RequirePermission("admin:ads:manage")
     public ResponseDetails update(@Valid @RequestBody AdvertisementEntity advertisement,
                                   HttpServletRequest request) {
         return ResponseDetails.ok().put("data", advertisementService.update(advertisement, JwtUtil.getUserId(request)));
@@ -63,6 +66,7 @@ public class AdvertisementController {
 
 
     @GetMapping("/admin/ads/list")
+    @RequirePermission("admin:ads:view")
     public ResponseDetails get(@RequestParam Map<String, Object> params) {
         return ResponseDetails.ok().put("data", advertisementService.queryPage(params));
     }
